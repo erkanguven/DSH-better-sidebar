@@ -1,0 +1,57 @@
+name: Build prebuilt branch
+
+on:
+  push:
+    branches:
+      - feat/file-size
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-prebuilt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run tests
+        run: pnpm vitest run tests/file-size.spec.ts tests/file-tree-size-column.spec.tsx tests/prefs.spec.ts tests/builtins.spec.ts tests/locales.spec.ts
+
+      - name: Build plugin artifacts
+        run: pnpm build
+
+      - name: Publish prebuilt branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B prebuilt
+          node -e '
+            const fs = require("node:fs");
+            const pkg = fs.readFileSync("package.json", "utf8");
+            const updated = pkg.replace(/\n\s*"prepare":[^\n]*,?\n/, "\n");
+            if (pkg === updated) throw new Error("prepare script not found");
+            fs.writeFileSync("package.json", updated);
+          '
+          git add package.json
+          git add -f lib/*.js lib/types
+          git commit -m "chore: prebuilt artifacts from ${{ github.sha }}"
+          git push --force origin prebuilt
