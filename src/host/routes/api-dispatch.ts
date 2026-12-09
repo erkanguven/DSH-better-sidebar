@@ -6,7 +6,7 @@
 import { isAbsolute, sep } from 'node:path'
 import { SettingsConflictError } from '@deepseek-ai/dsh-settings'
 import type { Context } from '../../shared/context-types.ts'
-import { FS_TREES_MAX_PATHS } from '../../shared/fs-batch.ts'
+import { FS_SIZES_MAX_PATHS, FS_TREES_MAX_PATHS } from '../../shared/fs-batch.ts'
 import type { GitGraphOptions } from '../../shared/git-types.ts'
 import type { ArchiveTasks } from '../archive/archive-route.ts'
 import type { ResolvedSidebarConfig } from '../config.ts'
@@ -20,7 +20,7 @@ import {
 } from '../fs/fs-operations.ts'
 import { readPage, readText } from '../fs/fs-read.ts'
 import { searchFiles } from '../fs/fs-search.ts'
-import { createProbeGate, listDirectory, messageOf, parentOf, rootLabel, type SidebarFsEntry } from '../fs/fs-tree.ts'
+import { createProbeGate, listDirectory, measureDirectories, messageOf, parentOf, rootLabel, type SidebarFsEntry } from '../fs/fs-tree.ts'
 import { launchExternal } from '../fs/open-external.ts'
 import { resolveTarget } from '../fs/path-security.ts'
 import { createChangesOpsApi } from '../git/changes-ops.ts'
@@ -152,7 +152,7 @@ export function buildApi(
     },
     'fs.tree': async (payload) => {
       const { cwd } = await cwdOf(payload)
-      const record = payload as { path?: unknown; exclude?: unknown }
+      const record = payload as { path?: unknown; exclude?: unknown; withSize?: unknown }
       const target = record.path === undefined ? cwd : resolveTarget(cwd, requireString(payload, 'path'))
       // The client's explorerExclude pref rides the request (compiled here so
       // the listing and the singleton fold probe share one matcher).
@@ -162,7 +162,7 @@ export function buildApi(
       // budget equals them on purpose — see PROBE_BUDGET), but building one
       // here keeps the two listing routes the same shape, so neither can ever
       // fan out per row without a budget.
-      return listDirectory(target, resolved.listLimit, exclude, createProbeGate())
+      return listDirectory(target, resolved.listLimit, exclude, createProbeGate(), record.withSize === true)
     },
     // Batch listing: one request for every level the tree has expanded, so a
     // mount/refresh costs one round trip instead of N. Each path rides the
@@ -171,7 +171,7 @@ export function buildApi(
     // in place — the other levels still render.
     'fs.trees': async (payload) => {
       const { cwd } = await cwdOf(payload)
-      const record = payload as { paths?: unknown; exclude?: unknown } | null
+      const record = payload as { paths?: unknown; exclude?: unknown; withSize?: unknown } | null
       const paths = Array.isArray(record?.paths)
         ? record.paths.filter((value): value is string => typeof value === 'string' && value !== '')
         : []
@@ -188,6 +188,7 @@ export function buildApi(
       // shares one gate, so the bounds do not multiply (64 × 32 opendirs on a
       // cold mount of a wide tree). Cache hits never touch the gate.
       const gate = createProbeGate()
+      const withSize = record?.withSize === true
       const levels = await Promise.all(paths.map(async (raw): Promise<SidebarFsLevel> => {
         // A session-relative path is accepted here (the tree already carries
         // cwd-relative paths); `fs.tree` itself keeps requiring absolute
@@ -197,7 +198,7 @@ export function buildApi(
         const homeRelative = raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\')
         const requested = isAbsolute(raw) || homeRelative ? raw : `${cwd}${sep}${raw}`
         try {
-          return await listDirectory(resolveTarget(cwd, requested), resolved.listLimit, exclude, gate)
+          return await listDirectory(resolveTarget(cwd, requested), resolved.listLimit, exclude, gate, withSize)
         } catch (error) {
           // Per-level failure: the batch itself stays a success (one unreadable
           // directory must not blank the whole tree).
@@ -205,6 +206,29 @@ export function buildApi(
         }
       }))
       return { levels }
+    },
+    // Directory sizes for the explorer's size column, requested separately from
+    // `fs.tree`/`fs.trees` so recursive walks never block rendering rows.
+    // Cancellable via `signal`: closing the tab or switching sessions aborts
+    // the walk immediately on the host.
+    'fs.sizes': async (payload, signal) => {
+      const { cwd } = await cwdOf(payload)
+      const record = payload as { paths?: unknown; exclude?: unknown } | null
+      const paths = Array.isArray(record?.paths)
+        ? record.paths.filter((value): value is string => typeof value === 'string' && value !== '')
+        : []
+      if (paths.length === 0) throw new SidebarError('bad-request', 'paths must be a non-empty array')
+      if (paths.length > FS_SIZES_MAX_PATHS) {
+        throw new SidebarError('bad-request', `too many paths (max ${FS_SIZES_MAX_PATHS})`)
+      }
+      const exclude = compileExcludePatterns(record?.exclude, cwd)
+      const sizes = await measureDirectories(
+        paths.map(raw => resolveTarget(cwd, raw)),
+        exclude,
+        createProbeGate(),
+        signal,
+      )
+      return { sizes }
     },
     'fs.search': async (payload) => {
       // The editor side panel's global search. Name queries stay rooted at

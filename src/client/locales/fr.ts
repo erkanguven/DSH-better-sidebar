@@ -129,6 +129,8 @@ export const fr: Record<string, string> = {
   editorExplorerMergedDesc: 'Les fichiers se remplacent dans la même fenêtre ; les nouvelles fenêtres ouvrent l’arborescence par défaut',
   editorExplorerSplit: 'Séparé',
   editorExplorerSplitDesc: 'Les fenêtres sans chemin sont l’explorateur autonome (arborescence uniquement) ; chaque fichier ouvre sa propre fenêtre (avec arborescence, réduite par défaut)',
+  explorerFileSize: 'Afficher la taille des fichiers et dossiers',
+  explorerFileSizeDesc: 'Affiche la taille en octets à droite de chaque fichier et dossier (les dossiers sont calculés récursivement en arrière-plan ; les sommes partielles affichent ≥)',
   explorerExclude: 'Motifs d’exclusion',
   explorerExcludeDesc: 'Supprime entièrement les entrées correspondantes de l’arborescence et de la recherche (wildcards * et ?, un préfixe **/ correspond à toute profondeur) ; les entrées exclues ne bloquent jamais le repli en fil d’Ariane',
   explorerExcludePlaceholder: 'Ajouter un motif, ex. node_modules, *.log, **/.git',

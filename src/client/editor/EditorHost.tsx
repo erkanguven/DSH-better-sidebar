@@ -323,6 +323,10 @@ export function EditorHost(props: {
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
     useCallback(() => store.getSnapshot().prefs.explorerExclude, [store]),
   )
+  const showFileSize = useSyncExternalStore(
+    useCallback((callback: () => void) => store.subscribe(callback), [store]),
+    useCallback(() => store.getSnapshot().prefs.explorerFileSize === true, [store]),
+  )
   // The DSH-native "open with" capability (host open-in-app): one adapter per
   // window, shared by every row menu below. The plugin no longer owns a
   // target list, a URL vocabulary or a spawn route — the host reports which
@@ -816,6 +820,7 @@ export function EditorHost(props: {
           onPathRenamed={onPathRenamed}
           onPathDeleted={onPathDeleted}
           exclude={exclude}
+          showFileSize={showFileSize}
           service={ctx.get('betterSidebar')}
         />
       </div>
@@ -1071,6 +1076,7 @@ export function EditorHost(props: {
               onPathRenamed={onPathRenamed}
               onPathDeleted={onPathDeleted}
               exclude={exclude}
+              showFileSize={showFileSize}
               service={ctx.get('betterSidebar')}
             />
           </div>

@@ -42,9 +42,21 @@ export interface FsEntry {
   isSymlink: boolean
   /** For symlinks: the target is missing or unreadable (stat failed). */
   broken: boolean
+  /** Byte size of a file row when requested (`withSize`). */
+  size?: number
+  /** True when {@link size} is a lower bound (`≥`). */
+  sizeApprox?: boolean
   /** Directory rows only: the contents are exactly one non-symlink child
    *  — the explorer folds such chains into one breadcrumb row. */
   compact?: boolean
+}
+
+/** One measured directory size from `fs.sizes`. */
+export interface FsDirSize {
+  path: string
+  size: number
+  /** True when the recursive walk hit its budget or an unreadable child. */
+  approx?: boolean
 }
 
 /** One level of a `fs.trees` batch: a listing, or that level's failure. */
@@ -429,8 +441,8 @@ function openExternal(payload: OpenExternalPayload): Promise<OpenExternalResult>
 export const api = {
   sessionCwd: (scope: SessionScope, signal?: AbortSignal) =>
     call<{ sessionId: string; cwd: string; root: string; parent: string | null }>('session.cwd', scopePayload(scope, {}), signal),
-  fsTree: (scope: SessionScope, path: string, exclude?: readonly string[], signal?: AbortSignal) =>
-    call<{ path: string; entries: FsEntry[]; truncated: boolean }>('fs.tree', scopePayload(scope, { path, exclude }), signal),
+  fsTree: (scope: SessionScope, path: string, exclude?: readonly string[], signal?: AbortSignal, withSize?: boolean) =>
+    call<{ path: string; entries: FsEntry[]; truncated: boolean }>('fs.tree', scopePayload(scope, { path, exclude, withSize }), signal),
   /**
    * Batch listing: every requested level in ONE request (the tree's mount and
    * refresh send the expanded set instead of N `fsTree` calls). A level that
@@ -438,8 +450,14 @@ export const api = {
    * `exclude` carries the explorerExclude pref: matched entries never arrive
    * (the host filters, so no client-side pass is needed).
    */
-  fsTrees: (scope: SessionScope, paths: readonly string[], exclude?: readonly string[], signal?: AbortSignal) =>
-    call<{ levels: FsLevel[] }>('fs.trees', scopePayload(scope, { paths: [...paths], exclude }), signal),
+  fsTrees: (scope: SessionScope, paths: readonly string[], exclude?: readonly string[], signal?: AbortSignal, withSize?: boolean) =>
+    call<{ levels: FsLevel[] }>('fs.trees', scopePayload(scope, { paths: [...paths], exclude, withSize }), signal),
+  /**
+   * Directory sizes for the explorer's size column, fetched separately from
+   * `fs.trees` so recursive walks never block listing rows.
+   */
+  fsSizes: (scope: SessionScope, paths: readonly string[], exclude?: readonly string[], signal?: AbortSignal) =>
+    call<{ sizes: FsDirSize[] }>('fs.sizes', scopePayload(scope, { paths: [...paths], exclude }), signal),
   /** Global recursive file search rooted at the session cwd (the editor
    *  side panel's search box). A name query matches cwd-relative
    *  '/'-separated paths; a separator-carrying fragment matches by PATH;

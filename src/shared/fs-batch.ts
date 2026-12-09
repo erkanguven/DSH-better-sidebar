@@ -8,3 +8,12 @@
  * runtime dependencies so the browser bundle pulls nothing in with it.
  */
 export const FS_TREES_MAX_PATHS = 64
+
+/**
+ * Folder-count bound of ONE `fs.sizes` request (the explorer's size column).
+ *
+ * Shared by both halves so they cannot drift, like {@link FS_TREES_MAX_PATHS}:
+ * the host refuses a larger request outright and the client splits its visible
+ * folder set within this bound.
+ */
+export const FS_SIZES_MAX_PATHS = 64

@@ -88,6 +88,8 @@ export function TreePanel(props: {
    *  the name search with them (passed through to FileTree, and carried on the
    *  search request so both surfaces agree). */
   exclude?: readonly string[]
+  /** Show the byte-size column (the `explorerFileSize` pref; passed through to FileTree). */
+  showFileSize?: boolean
   /** A tree rename landed (passed through to FileTree for tab retargeting). */
   onPathRenamed?: (oldPath: string, newPath: string) => void
   /** A tree delete landed (passed through to FileTree for tab closing). */
@@ -104,7 +106,7 @@ export function TreePanel(props: {
   const {
     sessionId, cwd, expanded, revealed, onToggle, onOpenFile, onOpenFileNewTab, onOpenFileSide,
     openInApp, openWithTargets, openWithPinned, openWithSsh, onOpenWith, onToggleOpenWithPin,
-    openWithShowPluginTargets, exclude,
+    openWithShowPluginTargets, exclude, showFileSize,
     onReferenceFile, onAddToConversation, onPathRenamed, onPathDeleted, visible, full, service,
   } = props
   const [query, setQuery] = useState('')
@@ -540,6 +542,7 @@ export function TreePanel(props: {
         onToggleOpenWithPin={onToggleOpenWithPin}
         openWithShowPluginTargets={openWithShowPluginTargets}
         exclude={exclude}
+        showFileSize={showFileSize}
         onReferenceFile={onReferenceFile}
         onAddToConversation={onAddToConversation}
         onPathRenamed={onPathRenamed}

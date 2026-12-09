@@ -96,6 +96,9 @@ export function parsePrefs(value: unknown): SidebarPrefs {
       ? record.editorGitGutter
       : SIDEBAR_PREFS_DEFAULTS.editorGitGutter,
     explorerExclude: stringArrayOf(record.explorerExclude),
+    explorerFileSize: typeof record.explorerFileSize === 'boolean'
+      ? record.explorerFileSize
+      : SIDEBAR_PREFS_DEFAULTS.explorerFileSize,
     customCss: typeof record.customCss === 'string'
       ? record.customCss
       : SIDEBAR_PREFS_DEFAULTS.customCss,

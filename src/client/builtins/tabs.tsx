@@ -104,6 +104,10 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
             },
           ],
         }, {
+          key: 'explorerFileSize',
+          title: () => t('explorerFileSize'),
+          desc: () => t('explorerFileSizeDesc'),
+        }, {
           key: 'explorerExclude',
           type: 'patterns',
           title: () => t('explorerExclude'),

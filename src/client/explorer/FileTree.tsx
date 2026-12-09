@@ -58,7 +58,8 @@ import { VscFolderOpened, VscLinkExternal, VscPin, VscPinned } from 'react-icons
 import { api, archiveBuild, archiveDownloadUrl, archiveStatus, downloadUrl, SidebarApiError, type FsEntry, type FsLevel } from '../shell/api.ts'
 import { compactChain, compactLoadTargets } from './file-tree-compact.ts'
 import { DEFAULT_FILE_TREE_SORT, sortEntries, type FileTreeSort } from './file-tree-sort.ts'
-import { FS_TREES_MAX_PATHS } from '../../shared/fs-batch.ts'
+import { FS_SIZES_MAX_PATHS, FS_TREES_MAX_PATHS } from '../../shared/fs-batch.ts'
+import { exactFileSize, sizeLabel } from '../file-size.ts'
 import { builtinFileIcon, builtinFolderIcon } from './file-icons.tsx'
 import { IconUploadOutline16, IconVscode16 } from '../shell/icons.tsx'
 import { isLikelyImeKey } from '../shell/ime-guard.ts'
@@ -266,6 +267,8 @@ interface FileRowProps {
    */
   gitTone: GitTone | undefined
   gitLetter: string | undefined
+  /** Whether the explorer's byte-size column is enabled (`explorerFileSize`). */
+  showSize: boolean
   /** External actions (registry order) — the row's `when` sees its own facts. */
   fileActions: readonly FileActionDescriptor[]
   /** The tree's workspace root (absolute), for `when`. */
@@ -275,8 +278,18 @@ interface FileRowProps {
   actions: RowActions
 }
 
+/** Fixed width reserved for the right-aligned size column (matches `.explorerSize`). */
+const SIZE_COLUMN_PX = 56
+
+/**
+ * Progressive chunk size for `fs.sizes` requests: small enough that fast
+ * folders render promptly without waiting on a slow sibling (e.g. `node_modules`),
+ * while staying within the host's {@link FS_SIZES_MAX_PATHS} cap.
+ */
+const FS_SIZES_CHUNK = Math.min(8, FS_SIZES_MAX_PATHS)
+
 const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
-  const { entry, depth, iconsVersion, service, selected, revealed, revealedNext, dropTarget, copied, gitTone, gitLetter, fileActions, root, sessionId, actions } = props
+  const { entry, depth, iconsVersion, service, selected, revealed, revealedNext, dropTarget, copied, gitTone, gitLetter, showSize, fileActions, root, sessionId, actions } = props
   // Referenced so a registry change re-renders the row with its new icon.
   void iconsVersion
   const icon = service !== undefined ? service.fileIcon(entry.path, 14) : builtinFileIcon(entry.path, 14)
@@ -287,6 +300,7 @@ const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
     { path: entry.path, root, sessionId, isDir: false },
     { hoverOnly: true },
   ).filter(action => action.icon !== undefined)
+  const label = showSize ? sizeLabel(entry.size, entry.sizeApprox) : undefined
   return (
     <div
       role="button"
@@ -302,7 +316,7 @@ const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
       data-dsh-revealed-next={revealed && revealedNext ? 'true' : undefined}
       data-dsh-selected={selected ? 'true' : undefined}
       aria-pressed={selected}
-      style={{ paddingLeft: depth * 22 + 6 }}
+      style={showSize ? { paddingLeft: depth * 22 + 6, paddingRight: SIZE_COLUMN_PX + 8 } : { paddingLeft: depth * 22 + 6 }}
       title={entry.broken ? `${entry.path} — ${t('brokenSymlink')}` : entry.path}
       onClick={(event) => { actions.activate(event, entry.path, false) }}
       onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
@@ -353,6 +367,15 @@ const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
           }}
         />
       ))}
+      {label !== undefined && (
+        <span
+          className={css.explorerSize}
+          data-approx={entry.sizeApprox === true ? 'true' : undefined}
+          title={entry.size === undefined ? undefined : exactFileSize(entry.size)}
+        >
+          {label}
+        </span>
+      )}
     </div>
   )
 })
@@ -379,17 +402,24 @@ interface DirRowProps {
   /** A change exists at or below this directory (tinted, never lettered). */
   gitChanged: boolean
   copied: boolean
+  /** Whether the explorer's byte-size column is enabled. */
+  showSize: boolean
+  /** Recursive folder size from `fs.sizes` (primitive for memo stability). */
+  dirSize: number | undefined
+  /** Whether {@link dirSize} is a lower bound (`≥`). */
+  dirSizeApprox: boolean | undefined
   actions: RowActions
 }
 
 const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
-  const { entry, chain, depth, expanded, iconsVersion, service, selected, revealed, revealedNext, dropTarget, gitChanged, copied, actions } = props
+  const { entry, chain, depth, expanded, iconsVersion, service, selected, revealed, revealedNext, dropTarget, gitChanged, copied, showSize, dirSize, dirSizeApprox, actions } = props
   void iconsVersion
   // The row's ACTIONS target the chain's deepest link: that is the directory
   // the user sees expanded (`a/b/c`), so dropping into it, renaming it or
   // opening a menu on it must address `c`, not the fold head `a`.
   const target = chain[chain.length - 1]!
   const icon = service !== undefined ? service.folderIcon(target.path, expanded, 14) : builtinFolderIcon(14)
+  const label = showSize ? sizeLabel(dirSize, dirSizeApprox) : undefined
   return (
     <div
       role="button"
@@ -405,7 +435,7 @@ const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
       data-dsh-revealed-next={revealed && revealedNext ? 'true' : undefined}
       data-dsh-selected={selected ? 'true' : undefined}
       aria-pressed={selected}
-      style={{ paddingLeft: depth * 22 + 6 }}
+      style={showSize ? { paddingLeft: depth * 22 + 6, paddingRight: SIZE_COLUMN_PX + 8 } : { paddingLeft: depth * 22 + 6 }}
       // A folded row renders the whole chain (`a/b/c`) and a plain click
       // toggles every link at once, so the breadcrumb opens and closes as one.
       // EVERY directory row carries its full path here — a single-segment row
@@ -445,6 +475,15 @@ const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
             {t('referenceFile')}
           </button>
         )}
+      {label !== undefined && (
+        <span
+          className={css.explorerSize}
+          data-approx={dirSizeApprox === true ? 'true' : undefined}
+          title={dirSize === undefined ? undefined : exactFileSize(dirSize)}
+        >
+          {label}
+        </span>
+      )}
     </div>
   )
 })
@@ -463,17 +502,24 @@ interface RootRowProps {
   /** A change exists at or below the root (tinted). */
   gitChanged: boolean
   copied: boolean
+  /** Whether the explorer's byte-size column is enabled. */
+  showSize: boolean
+  /** Workspace root recursive size from `fs.sizes`. */
+  size: number | undefined
+  /** Whether {@link size} is a lower bound (`≥`). */
+  sizeApprox: boolean | undefined
   actions: RowActions
 }
 
 const RootRow = memo(function RootRow(props: RootRowProps): ReactNode {
-  const { path, iconsVersion, service, dropTarget, gitChanged, copied, actions } = props
+  const { path, iconsVersion, service, dropTarget, gitChanged, copied, showSize, size, sizeApprox, actions } = props
   void iconsVersion
   const icon = service !== undefined ? service.folderIcon(path, true, 14) : builtinFolderIcon(14)
+  const label = showSize ? sizeLabel(size, sizeApprox) : undefined
   return (
     <div
       className={clsx(css.explorerRow, dropTarget && css.explorerRowDropTarget)}
-      style={{ paddingLeft: 6 }}
+      style={showSize ? { paddingLeft: 6, paddingRight: SIZE_COLUMN_PX + 8 } : { paddingLeft: 6 }}
       // The root row prints only the workspace folder's BASENAME, so it needs
       // the full path on hover like every other row.
       title={path}
@@ -499,6 +545,15 @@ const RootRow = memo(function RootRow(props: RootRowProps): ReactNode {
             {t('referenceFile')}
           </button>
         )}
+      {label !== undefined && (
+        <span
+          className={css.explorerSize}
+          data-approx={sizeApprox === true ? 'true' : undefined}
+          title={size === undefined ? undefined : exactFileSize(size)}
+        >
+          {label}
+        </span>
+      )}
     </div>
   )
 })
@@ -582,6 +637,8 @@ export function FileTree(props: {
    *  them (excluded rows never arrive), so changing the list wipes the level
    *  cache and reloads — the rows themselves need no client-side filter. */
   exclude?: readonly string[]
+  /** Show the byte-size column (the `explorerFileSize` pref). */
+  showFileSize?: boolean
   /** A rename landed (old row path → new path): the caller retargets open tabs. */
   onPathRenamed?: (oldPath: string, newPath: string) => void
   /** A delete landed: the caller closes tabs at or under the removed path. */
@@ -632,9 +689,10 @@ export function FileTree(props: {
   const {
     sessionId, cwd, expanded, revealed, onOpenFileNewTab, onOpenFileSide,
     openInApp, openWithTargets, openWithPinned, openWithSsh, onOpenWith, onToggleOpenWithPin,
-    openWithShowPluginTargets, exclude,
+    openWithShowPluginTargets, exclude, showFileSize,
     onPathRenamed, onPathDeleted, refreshTick, onUploadRequest, busy, hidden, visible, service,
   } = props
+  const showSize = showFileSize === true
   const sort = props.sort ?? DEFAULT_FILE_TREE_SORT
   /** The live props for the stable callbacks below (identity churns per render). */
   const propsRef = useRef(props)
@@ -643,6 +701,47 @@ export function FileTree(props: {
   const visibleRef = useRef(visible !== false)
   visibleRef.current = visible !== false
   const [data, setData] = useState<Record<string, LevelData>>({})
+  /**
+   * Recursive directory sizes for the size column, keyed by absolute path.
+   * Kept separate from `LevelData` so directory rows render immediately and
+   * fill in progressively as `fs.sizes` chunks settle.
+   */
+  const [dirSizes, setDirSizes] = useState<Record<string, { size: number; approx?: boolean }>>({})
+  const dirSizesRef = useRef(dirSizes)
+  dirSizesRef.current = dirSizes
+  /** Paths already requested in the current validity epoch (avoids re-requesting unreadable dirs). */
+  const attemptedDirSizesRef = useRef(new Set<string>())
+  /** Bumps when cached directory sizes are invalidated (watch/mutation/refresh). */
+  const [dirSizeRev, setDirSizeRev] = useState(0)
+  const invalidateDirSizes = useCallback((paths?: readonly string[]) => {
+    if (paths === undefined) {
+      attemptedDirSizesRef.current.clear()
+      dirSizesRef.current = {}
+      setDirSizes({})
+      setDirSizeRev(rev => rev + 1)
+      return
+    }
+    if (paths.length === 0) return
+    const affected = (key: string): boolean => paths.some(p =>
+      key === p
+      || key.startsWith(`${p}/`) || key.startsWith(`${p}\\`)
+      || p.startsWith(`${key}/`) || p.startsWith(`${key}\\`))
+    for (const key of [...attemptedDirSizesRef.current]) {
+      if (affected(key)) attemptedDirSizesRef.current.delete(key)
+    }
+    setDirSizes((current) => {
+      let changed = false
+      const next: Record<string, { size: number; approx?: boolean }> = {}
+      for (const [key, value] of Object.entries(current)) {
+        if (affected(key)) changed = true
+        else next[key] = value
+      }
+      if (!changed) return current
+      dirSizesRef.current = next
+      return next
+    })
+    setDirSizeRev(rev => rev + 1)
+  }, [])
   /**
    * Registry revision for the file-icon feature: bumps on ANY registry
    * change (register/dispose of tabs, viewers, or icons — one listener
@@ -934,7 +1033,7 @@ export function FileTree(props: {
       | { batch: string[]; ok: false; message: string }
     void Promise.all(batches.map(async (batch): Promise<BatchOutcome> => {
       try {
-        return { batch, ok: true, levels: (await api.fsTrees({ sessionId, cwd }, batch, excludeKey === '' ? undefined : excludeKey.split('\0'))).levels }
+        return { batch, ok: true, levels: (await api.fsTrees({ sessionId, cwd }, batch, excludeKey === '' ? undefined : excludeKey.split('\0'), undefined, showSize)).levels }
       } catch (error: unknown) {
         return { batch, ok: false, message: error instanceof Error ? error.message : String(error) }
       }
@@ -981,7 +1080,7 @@ export function FileTree(props: {
       // fresher. With nothing to keep, the per-level rows already say it.
       if (failure !== '') setLoadError(keptListing ? failure : null)
     })
-  }, [sessionId, cwd, excludeKey, storeLevel, releasePlaceholders])
+  }, [sessionId, cwd, excludeKey, showSize, storeLevel, releasePlaceholders])
 
   /**
    * Re-list one directory in place (a watch notice, or the parent of a landed
@@ -997,12 +1096,15 @@ export function FileTree(props: {
    */
   const retryDir = useCallback((dir: string) => {
     loadLevels([dir], { force: true })
-  }, [loadLevels])
+    if (propsRef.current.showFileSize === true) invalidateDirSizes([dir])
+  }, [loadLevels, invalidateDirSizes])
 
   /** Re-list a SET of directories in ONE batch (the parked→visible re-arm). */
   const retryDirs = useCallback((dirs: readonly string[]) => {
-    if (dirs.length > 0) loadLevels([...dirs], { force: true })
-  }, [loadLevels])
+    if (dirs.length === 0) return
+    loadLevels([...dirs], { force: true })
+    if (propsRef.current.showFileSize === true) invalidateDirSizes(dirs)
+  }, [loadLevels, invalidateDirSizes])
 
   /**
    * Settle the tree after one rename/delete landed at `prefix`: drop every
@@ -1047,6 +1149,14 @@ export function FileTree(props: {
       })
   }
 
+  /** Epoch abort controller for in-flight `fs.sizes` walks (cancelled on scope/setting/unmount). */
+  const dirSizeAbortRef = useRef<AbortController | null>(null)
+  const abortDirSizeRequests = useCallback(() => {
+    dirSizeAbortRef.current?.abort()
+    dirSizeAbortRef.current = null
+  }, [])
+  useEffect(() => () => { abortDirSizeRequests() }, [abortDirSizeRequests])
+
   // The caller's refresh tick invalidates every in-flight response (a slow
   // answer for the old generation can never land on top of the fresh listing)
   // and flags the next load as FORCED: the visible levels are re-listed in one
@@ -1063,21 +1173,85 @@ export function FileTree(props: {
     if (visibleRef.current === false) return
     generationRef.current += 1
     forceNextLoad.current = true
-  }, [refreshTick])
+    abortDirSizeRequests()
+    invalidateDirSizes()
+  }, [refreshTick, abortDirSizeRequests, invalidateDirSizes])
 
-  // The exclude patterns are applied HOST-side, so a changed list makes every
-  // cached level stale (the old rows include entries the list now removes, and
-  // miss entries it no longer hides): wipe the cache and let the load effect
-  // below re-list the visible set in one batch. Declared BEFORE it so the wipe
-  // lands first; the first pass only records the list.
-  const lastExclude = useRef(excludeKey)
+  // The exclude patterns and size column are applied HOST-side, so a change to
+  // either makes every cached level stale: wipe the cache and let the load
+  // effect below re-list the visible set in one batch.
+  const listingKey = `${sessionId}\0${cwd ?? ''}\0${excludeKey}\0${showSize ? 'size' : ''}`
+  const lastListingKey = useRef(listingKey)
   useEffect(() => {
-    if (lastExclude.current === excludeKey) return
-    lastExclude.current = excludeKey
+    if (lastListingKey.current === listingKey) return
+    lastListingKey.current = listingKey
     generationRef.current += 1
     dataRef.current = {}
     setData({})
-  }, [excludeKey])
+    abortDirSizeRequests()
+    invalidateDirSizes()
+  }, [listingKey, abortDirSizeRequests, invalidateDirSizes])
+
+  // Fill directory cells progressively after rows render. Chunks settle
+  // independently so fast folders appear immediately without waiting on a slow
+  // sibling, compact chains request their rendered tail path, and the epoch
+  // AbortController cancels server-side walks on session/setting/unmount.
+  useEffect(() => {
+    if (!showSize) return
+    const root = cwd
+    if (root === undefined || visibleRef.current === false) return
+    const wanted: string[] = []
+    const seen = new Set<string>()
+    const consider = (path: string): void => {
+      if (seen.has(path)) return
+      seen.add(path)
+      if (dirSizesRef.current[path] !== undefined || attemptedDirSizesRef.current.has(path)) return
+      wanted.push(path)
+    }
+    consider(root)
+    for (const path of [root, ...expanded]) {
+      const entries = dataRef.current[path]?.entries
+      if (entries === undefined) continue
+      for (const entry of entries) {
+        if (!entry.isDir || entry.broken) continue
+        // A compact-folded row (`a/b/c`) renders the size of its chain tail,
+        // so request that tail path directly.
+        const chain = entry.compact === true ? compactChain(entry, key => dataRef.current[key]) : [entry]
+        const tail = chain[chain.length - 1]!
+        consider(tail.path)
+      }
+    }
+    if (wanted.length === 0) return
+    for (const path of wanted) attemptedDirSizesRef.current.add(path)
+    if (dirSizeAbortRef.current === null || dirSizeAbortRef.current.signal.aborted) {
+      dirSizeAbortRef.current = new AbortController()
+    }
+    const signal = dirSizeAbortRef.current.signal
+    const generation = generationRef.current
+    const excludeList = excludeKey === '' ? undefined : excludeKey.split('\0')
+    for (let index = 0; index < wanted.length; index += FS_SIZES_CHUNK) {
+      const batch = wanted.slice(index, index + FS_SIZES_CHUNK)
+      void api.fsSizes({ sessionId, cwd: root }, batch, excludeList, signal)
+        .then(({ sizes }) => {
+          if (signal.aborted || generation !== generationRef.current || sizes.length === 0) return
+          setDirSizes((current) => {
+            const next = { ...current }
+            for (const entry of sizes) {
+              next[entry.path] = entry.approx === true ? { size: entry.size, approx: true } : { size: entry.size }
+            }
+            dirSizesRef.current = next
+            return next
+          })
+        })
+        .catch(() => {
+          // Decorative column: never surface a size failure as a tree error.
+          // If aborted, allow re-requesting once the next epoch starts.
+          if (signal.aborted) {
+            for (const path of batch) attemptedDirSizesRef.current.delete(path)
+          }
+        })
+    }
+  }, [showSize, cwd, expanded, excludeKey, data, sessionId, dirSizeRev])
 
   useEffect(() => {
     // Load the visible set in ONE batch request; already-loaded levels (kept
@@ -2306,6 +2480,9 @@ export function FileTree(props: {
                   dropTarget={dropTarget === tail.path}
                   gitChanged={gitStatus.dirHasChanges(entry.path)}
                   copied={copiedPath === entry.path}
+                  showSize={showSize}
+                  dirSize={dirSizes[tail.path]?.size}
+                  dirSizeApprox={dirSizes[tail.path]?.approx}
                   actions={actions}
                 />
                 {isOpen && renderLevel(tail.path, depth + 1)}
@@ -2327,6 +2504,7 @@ export function FileTree(props: {
               gitTone={git?.tone}
               gitLetter={git?.letter}
               copied={copiedPath === entry.path}
+              showSize={showSize}
               fileActions={fileActions}
               root={cwd}
               sessionId={sessionId}
@@ -2396,6 +2574,9 @@ export function FileTree(props: {
             dropTarget={dropTarget === root}
             gitChanged={gitStatus.dirHasChanges(root)}
             copied={copiedPath === root}
+            showSize={showSize}
+            size={dirSizes[root]?.size}
+            sizeApprox={dirSizes[root]?.approx}
             actions={actions}
           />
           {renderLevel(root, 1)}

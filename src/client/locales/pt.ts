@@ -120,6 +120,8 @@ export const pt: Record<string, string> = {
   editorExplorerMergedDesc: 'Arquivos alternam no mesmo lugar na mesma janela; novas janelas começam com a árvore de arquivos aberta',
   editorExplorerSplit: 'Separado',
   editorExplorerSplitDesc: 'Janelas sem caminho são o explorador independente (somente árvore de arquivos); cada arquivo abre sua própria janela (com árvore encaixada, fechada por padrão)',
+  explorerFileSize: 'Mostrar tamanhos de arquivos e pastas',
+  explorerFileSizeDesc: 'Exibe o tamanho em bytes à direita de cada arquivo e pasta (as pastas são somadas recursivamente de forma assíncrona; totais parciais mostram ≥)',
   explorerExclude: 'Padrões de exclusão',
   explorerExcludeDesc: 'Remove totalmente as entradas correspondentes da árvore de ficheiros e da pesquisa (suporta * e ?, um prefixo **/ corresponde a qualquer profundidade); as entradas excluídas nunca bloqueiam a dobra da trilha',
   explorerExcludePlaceholder: 'Adicionar padrão, ex.: node_modules, *.log, **/.git',

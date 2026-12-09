@@ -251,6 +251,29 @@
   display: inline-flex;
 }
 
+/* The explorer's size column: pinned to the row's right edge so hover actions
+   never shift the numbers left. Rows reserve its width inline via paddingRight. */
+.explorerSize {
+  position: absolute;
+  right: 8px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  width: 56px;
+  justify-content: flex-end;
+  font: var(--dsw-font-xxxs-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+  pointer-events: none;
+}
+
+/* A directory whose recursive walk stopped at the budget: dimmed ink signals
+   a lower bound rather than an exact measurement. */
+.explorerSize[data-approx='true'] {
+  color: var(--dsw-alias-label-dimmed);
+}
+
 .explorerError {
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-state-error-primary);

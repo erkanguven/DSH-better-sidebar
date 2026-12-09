@@ -16,7 +16,7 @@
  * bounded read of their own level to mark singleton-dir chains (`compact`)
  * for the explorer's breadcrumb folding.
  */
-import { opendir, readdir, stat } from 'node:fs/promises'
+import { lstat, opendir, readdir, stat } from 'node:fs/promises'
 import type { Dir, Dirent } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path'
 import { SidebarError } from '../wire.ts'
@@ -32,6 +32,19 @@ export interface SidebarFsEntry {
   isSymlink: boolean
   /** For symlinks: the target is missing or unreadable (stat failed). */
   broken: boolean
+  /**
+   * The row's byte size, present only when the caller asked for it
+   * (`withSize`) AND the probe could answer. Directories carry no size on the
+   * listing itself (their recursive totals arrive through `fs.sizes`), and
+   * neither do broken symlinks, rows past {@link SIZE_PROBE_MAX}, or files
+   * whose `lstat` failed.
+   */
+  size?: number
+  /**
+   * Set when {@link size} is a LOWER BOUND rather than an exact sum: a
+   * directory whose walk hit its node/depth/time budget or an unreadable child.
+   */
+  sizeApprox?: boolean
   /**
    * Directory rows only: the contents are EXACTLY one child — the explorer
    * folds such singleton chains into one breadcrumb row (VSCode's "compact
@@ -94,9 +107,14 @@ export const DIRECTORY_CACHE_TTL_MS = 1_500
  */
 const directoryCache = new Map<string, { at: number; listing: SidebarFsListing }>()
 
-/** Cache key of one level read. */
-function cacheKey(path: string, maxEntries: number, exclude?: ExcludeMatcher): string {
-  return `${path}\0${maxEntries}\0${exclude?.key ?? ''}`
+/**
+ * Cache key of one level read. The size flag is part of the key: a listing
+ * without `size` must never be served to a caller that asked for sizes (and
+ * the sized listing costs one `lstat` per file row, so it must not be forced
+ * on callers that never display it).
+ */
+function cacheKey(path: string, maxEntries: number, exclude?: ExcludeMatcher, withSize = false): string {
+  return `${path}\0${maxEntries}\0${exclude?.key ?? ''}\0${withSize ? 'size' : ''}`
 }
 
 /**
@@ -109,6 +127,9 @@ function cacheKey(path: string, maxEntries: number, exclude?: ExcludeMatcher): s
  *  clears the whole cache.
  */
 export function invalidateDirectoryCache(path?: string): void {
+  // A write/rename/delete also changes every ancestor's folder sum, so the
+  // directory-size cache drops the whole affected chain here.
+  invalidateDirectorySizeCache(path)
   if (path === undefined) {
     directoryCache.clear()
     return
@@ -124,13 +145,13 @@ export function invalidateDirectoryCache(path?: string): void {
 const DIRECTORY_CACHE_MAX = 512
 
 /** Read one level through the cache when it is fresh. */
-async function listDirectoryCached(path: string, maxEntries: number, exclude?: ExcludeMatcher, gate?: ProbeGate): Promise<SidebarFsListing> {
-  const key = cacheKey(path, maxEntries, exclude)
+async function listDirectoryCached(path: string, maxEntries: number, exclude?: ExcludeMatcher, gate?: ProbeGate, withSize = false): Promise<SidebarFsListing> {
+  const key = cacheKey(path, maxEntries, exclude, withSize)
   const now = Date.now()
   const hit = directoryCache.get(key)
   // A cached level runs no filesystem probe at all, so it never spends budget.
   if (hit !== undefined && now - hit.at < DIRECTORY_CACHE_TTL_MS) return hit.listing
-  const listing = await readDirectory(path, maxEntries, exclude, gate)
+  const listing = await readDirectory(path, maxEntries, exclude, gate, withSize)
   // Bounded: a deep walk of many directories must not grow this map without
   // limit (entries are tiny, but an unbounded map in a long-lived host is a
   // leak). Map iteration order is insertion order, so the first key is oldest.
@@ -152,15 +173,17 @@ async function listDirectoryCached(path: string, maxEntries: number, exclude?: E
  * @param gate - optional shared probe budget; a batch listing many levels
  *  passes ONE gate ({@link createProbeGate}) so the per-level probe bounds do
  *  not multiply. Cache hits never touch it.
+ * @param withSize - fill each FILE row's `size` (one `lstat`/`stat` per row,
+ *  bounded by {@link SIZE_PROBE_MAX}); absent/false leaves every row unsized.
  * @returns the sorted listing.
  * @throws {SidebarError} fs-error when the level is unreadable or not a directory.
  */
-export async function listDirectory(path: string, maxEntries = 1000, exclude?: ExcludeMatcher, gate?: ProbeGate): Promise<SidebarFsListing> {
-  return await listDirectoryCached(path, maxEntries, exclude, gate)
+export async function listDirectory(path: string, maxEntries = 1000, exclude?: ExcludeMatcher, gate?: ProbeGate, withSize = false): Promise<SidebarFsListing> {
+  return await listDirectoryCached(path, maxEntries, exclude, gate, withSize)
 }
 
 /** Read one level straight from the filesystem (the cache's slow path). */
-async function readDirectory(path: string, maxEntries: number, exclude?: ExcludeMatcher, gate?: ProbeGate): Promise<SidebarFsListing> {
+async function readDirectory(path: string, maxEntries: number, exclude?: ExcludeMatcher, gate?: ProbeGate, withSize = false): Promise<SidebarFsListing> {
   let dirents
   try {
     // One syscall batch instead of an `opendir` stream: `readdir` with types is
@@ -202,6 +225,11 @@ async function readDirectory(path: string, maxEntries: number, exclude?: Exclude
   // maxEntries stat calls and stall the explorer. Non-symlink rows are skipped,
   // so levels without links stay as cheap as before.
   await probeSymlinkTargets(rows, gate)
+  // File sizes AFTER the symlink probe: a link row's size is its target's,
+  // and a broken link gets none. Directory sums are deliberately NOT computed
+  // inline — they are fetched separately via `fs.sizes` so listings never
+  // stall on a deep folder walk.
+  if (withSize) await probeFileSizes(rows, gate)
   // Mark singleton-directory rows AFTER the symlink probe (it finalizes
   // isDir/broken), so the client can fold compact chains without an extra
   // round trip per collapsed level. A TRUNCATED level is skipped entirely: the
@@ -268,19 +296,17 @@ export function createProbeGate(limit = PROBE_BUDGET): ProbeGate {
 }
 
 /**
- * Visit every row with at most `concurrency` visitors in flight, in row order.
- * Both probes below spend one await per row (a network stat, an opendir) on a
- * level that can hold thousands of rows, so the bound has to exist — and be
- * shared, or the two probes drift into two different ones.
+ * Visit every item with at most `concurrency` visitors in flight, in order.
  */
-async function forEachRow(rows: readonly SidebarFsEntry[], concurrency: number, visit: (row: SidebarFsEntry) => Promise<void>): Promise<void> {
+async function forEachItem<T>(items: readonly T[], concurrency: number, visit: (item: T) => Promise<void>): Promise<void> {
+  if (items.length === 0) return
   let next = 0
-  const workers = Array.from({ length: Math.min(concurrency, rows.length) }, async () => {
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
     for (;;) {
       const index = next
       next += 1
-      if (index >= rows.length) return
-      await visit(rows[index]!)
+      if (index >= items.length) return
+      await visit(items[index]!)
     }
   })
   await Promise.all(workers)
@@ -301,7 +327,7 @@ function runProbe<T>(gate: ProbeGate | undefined, task: () => Promise<T>): Promi
 
 /** Probe each symlink row's target once (bounded concurrency, order-preserving). */
 async function probeSymlinkTargets(rows: SidebarFsEntry[], gate?: ProbeGate, concurrency = SYMLINK_PROBE_CONCURRENCY): Promise<void> {
-  await forEachRow(rows, concurrency, async (row) => {
+  await forEachItem(rows, concurrency, async (row) => {
     if (!row.isSymlink) return
     // stat follows the chain; any failure (missing target, ELOOP, permission)
     // leaves the row as a broken file-shaped link the editor refuses to read.
@@ -309,6 +335,337 @@ async function probeSymlinkTargets(rows: SidebarFsEntry[], gate?: ProbeGate, con
     row.isDir = info !== undefined ? info.isDirectory() : row.isDir
     row.broken = info === undefined
   })
+}
+
+/** How many file-size probes run in flight during one level listing. */
+const SIZE_PROBE_CONCURRENCY = 32
+
+/**
+ * How many FILE rows of ONE level are stat'ed for their size.
+ * Matches the default `listLimit` (1000) so normal directories never leave
+ * trailing rows blank while still capping pathological wide levels.
+ */
+const SIZE_PROBE_MAX = 1000
+
+/**
+ * Fill each FILE row's `size`: `lstat` for regular files, `stat` for symlinks
+ * (so a link shows its target's size, not the link path length). Directories
+ * and broken links are skipped; directory totals arrive separately via
+ * {@link measureDirectories}.
+ */
+async function probeFileSizes(rows: SidebarFsEntry[], gate?: ProbeGate, concurrency = SIZE_PROBE_CONCURRENCY): Promise<void> {
+  let probed = 0
+  await forEachItem(rows, concurrency, async (row) => {
+    if (row.broken || row.isDir) return
+    if (probed >= SIZE_PROBE_MAX) return
+    probed += 1
+    const info = await runProbe(gate, () => (row.isSymlink ? stat(row.path) : lstat(row.path))).catch(() => undefined)
+    if (info === undefined) return
+    if (info.isDirectory()) {
+      row.isDir = true
+      return
+    }
+    row.size = info.size
+  })
+}
+
+/** Max filesystem entries (files + dirs) visited by one directory-size walk. */
+const DIR_SIZE_MAX_NODES = 150_000
+
+/** Wall-clock budget of one directory-size walk, in milliseconds. */
+const DIR_SIZE_BUDGET_MS = 5_000
+
+/** Max directory nesting depth descended by one directory-size walk. */
+const DIR_SIZE_MAX_DEPTH = 32
+
+/** How long a cached folder size stays valid, in milliseconds. */
+const DIR_SIZE_CACHE_TTL_MS = 30_000
+
+/** Bound of the directory-size cache (includes bottom-up cached subdirs). */
+const DIR_SIZE_CACHE_MAX = 2_048
+
+/** How many top-level directory walks run concurrently in one `fs.sizes` request. */
+const DIR_SIZE_CONCURRENCY = 4
+
+/** How many `lstat` calls run in parallel within one directory during a walk. */
+const DIR_SIZE_STAT_CONCURRENCY = 32
+
+/** One directory row's measured footprint. */
+export interface DirectorySize {
+  /** Total bytes of regular files below the directory (symlinks excluded). */
+  size: number
+  /** True when the walk hit a budget or unreadable child (`size` is a lower bound). */
+  approx: boolean
+}
+
+const dirSizeCache = new Map<string, { at: number; size: number; approx: boolean }>()
+
+function dirSizeCacheKey(path: string, exclude?: ExcludeMatcher): string {
+  return `${path}\0${exclude?.key ?? ''}`
+}
+
+function setDirSizeCache(key: string, entry: { at: number; size: number; approx: boolean }): void {
+  if (dirSizeCache.has(key)) dirSizeCache.delete(key)
+  else if (dirSizeCache.size >= DIR_SIZE_CACHE_MAX) {
+    const oldest = dirSizeCache.keys().next().value
+    if (oldest !== undefined) dirSizeCache.delete(oldest)
+  }
+  dirSizeCache.set(key, entry)
+}
+
+/**
+ * Drop cached folder sizes affected by a change at `path` (the path itself,
+ * all descendants, and all ancestors), or clear the entire cache when omitted.
+ */
+function invalidateDirectorySizeCache(path?: string): void {
+  if (path === undefined) {
+    dirSizeCache.clear()
+    return
+  }
+  const target = resolve(path)
+  for (const key of dirSizeCache.keys()) {
+    const cached = key.slice(0, key.indexOf('\0'))
+    if (cached === target || cached.startsWith(`${target}${sep}`) || target.startsWith(`${cached}${sep}`)) {
+      dirSizeCache.delete(key)
+    }
+  }
+}
+
+/** Singleflight entry for an in-flight cacheable directory walk. */
+interface InFlightDirSize {
+  promise: Promise<DirectorySize | undefined>
+  controller: AbortController
+  waiters: number
+}
+
+const dirSizeInFlight = new Map<string, InFlightDirSize>()
+
+/**
+ * Wait on an in-flight walk while respecting the caller's own `AbortSignal`:
+ * aborting one caller detaches it immediately and cancels the underlying walk
+ * only when the last waiter leaves.
+ */
+function awaitInFlight(entry: InFlightDirSize, signal?: AbortSignal): Promise<DirectorySize | undefined> {
+  if (signal === undefined) return entry.promise
+  if (signal.aborted) {
+    entry.waiters -= 1
+    if (entry.waiters <= 0) entry.controller.abort()
+    return Promise.resolve(undefined)
+  }
+  return new Promise<DirectorySize | undefined>((resolvePromise) => {
+    let settled = false
+    const onAbort = (): void => {
+      if (settled) return
+      settled = true
+      entry.waiters -= 1
+      if (entry.waiters <= 0) entry.controller.abort()
+      resolvePromise(undefined)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    void entry.promise.then((result) => {
+      if (settled) return
+      settled = true
+      signal.removeEventListener('abort', onAbort)
+      resolvePromise(result)
+    }, () => {
+      if (settled) return
+      settled = true
+      signal.removeEventListener('abort', onAbort)
+      resolvePromise(undefined)
+    })
+  })
+}
+
+/**
+ * Sum regular file bytes below `root` with bottom-up subtree memoization,
+ * parallel `lstat`, exclude filtering, symlink loop protection, and
+ * node/depth/time/abort budgets.
+ *
+ * Completed exact subtrees (`approx === false`) are written to
+ * {@link dirSizeCache} as the walk unwinds, so measuring a parent populates
+ * its children for subsequent expands or sibling requests. Subtrees cut short
+ * by the parent's shared budget are NOT cached as child entries, so a slow
+ * sibling can never poison another folder's cached size.
+ *
+ * @param root - absolute directory path (already resolved by the caller).
+ * @param exclude - compiled `explorerExclude` matcher, or absent.
+ * @param gate - shared probe budget for the request.
+ * @param budgetMs - test seam overriding {@link DIR_SIZE_BUDGET_MS}; custom
+ *  values bypass the production cache and singleflight table.
+ * @param signal - optional abort signal to cancel the walk promptly.
+ * @returns the measured size, or undefined when the root is unreadable or aborted.
+ */
+export async function measureDirectory(
+  root: string,
+  exclude?: ExcludeMatcher,
+  gate?: ProbeGate,
+  budgetMs = DIR_SIZE_BUDGET_MS,
+  signal?: AbortSignal,
+): Promise<DirectorySize | undefined> {
+  if (signal?.aborted === true) return undefined
+  const key = dirSizeCacheKey(root, exclude)
+  const cacheable = budgetMs === DIR_SIZE_BUDGET_MS
+  if (cacheable) {
+    const cached = dirSizeCache.get(key)
+    if (cached !== undefined && Date.now() - cached.at < DIR_SIZE_CACHE_TTL_MS) {
+      return { size: cached.size, approx: cached.approx }
+    }
+    const existing = dirSizeInFlight.get(key)
+    if (existing !== undefined) {
+      existing.waiters += 1
+      return awaitInFlight(existing, signal)
+    }
+    const controller = new AbortController()
+    const entry: InFlightDirSize = {
+      controller,
+      waiters: 1,
+      promise: walkDirectoryRoot(root, exclude, gate, budgetMs, true, controller.signal)
+        .finally(() => {
+          if (dirSizeInFlight.get(key) === entry) dirSizeInFlight.delete(key)
+        }),
+    }
+    dirSizeInFlight.set(key, entry)
+    return awaitInFlight(entry, signal)
+  }
+  return walkDirectoryRoot(root, exclude, gate, budgetMs, false, signal)
+}
+
+async function walkDirectoryRoot(
+  root: string,
+  exclude: ExcludeMatcher | undefined,
+  gate: ProbeGate | undefined,
+  budgetMs: number,
+  cacheable: boolean,
+  signal: AbortSignal | undefined,
+): Promise<DirectorySize | undefined> {
+  const deadline = Date.now() + budgetMs
+  let visited = 0
+  const isAborted = (): boolean => signal?.aborted === true
+
+  interface WalkResult {
+    size: number
+    approx: boolean
+    aborted: boolean
+  }
+
+  const walk = async (dirPath: string, depth: number): Promise<WalkResult | undefined> => {
+    if (isAborted()) return { size: 0, approx: true, aborted: true }
+    const key = dirSizeCacheKey(dirPath, exclude)
+    if (cacheable && depth > 0) {
+      const cached = dirSizeCache.get(key)
+      if (cached !== undefined && Date.now() - cached.at < DIR_SIZE_CACHE_TTL_MS) {
+        return { size: cached.size, approx: cached.approx, aborted: false }
+      }
+    }
+    if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
+      return { size: 0, approx: true, aborted: false }
+    }
+    let dirents
+    try {
+      dirents = await runProbe(gate, () => readdir(dirPath, { withFileTypes: true }))
+    } catch {
+      if (depth === 0) return undefined
+      return { size: 0, approx: true, aborted: false }
+    }
+    if (isAborted()) return { size: 0, approx: true, aborted: true }
+    const prefix = dirPath.endsWith(sep) ? dirPath : `${dirPath}${sep}`
+    const files: string[] = []
+    const subdirs: string[] = []
+    let dirTotal = 0
+    let dirApprox = false
+    for (const dirent of dirents) {
+      if (isAborted()) return { size: 0, approx: true, aborted: true }
+      if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
+        dirApprox = true
+        break
+      }
+      visited += 1
+      if (dirent.isSymbolicLink()) continue
+      const childPath = `${prefix}${dirent.name}`
+      if (exclude !== undefined && exclude(childPath, dirent.name)) continue
+      if (dirent.isDirectory()) {
+        subdirs.push(childPath)
+      } else if (dirent.isFile()) {
+        files.push(childPath)
+      }
+    }
+    if (files.length > 0) {
+      await forEachItem(files, DIR_SIZE_STAT_CONCURRENCY, async (filePath) => {
+        if (isAborted()) return
+        if (Date.now() > deadline) {
+          dirApprox = true
+          return
+        }
+        const info = await runProbe(gate, () => lstat(filePath)).catch(() => undefined)
+        if (info === undefined) {
+          dirApprox = true
+          return
+        }
+        dirTotal += info.size
+      })
+      if (isAborted()) return { size: 0, approx: true, aborted: true }
+    }
+    if (subdirs.length > 0) {
+      if (depth + 1 > DIR_SIZE_MAX_DEPTH) {
+        dirApprox = true
+      } else {
+        for (const subdir of subdirs) {
+          if (isAborted()) return { size: 0, approx: true, aborted: true }
+          if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
+            dirApprox = true
+            break
+          }
+          const sub = await walk(subdir, depth + 1)
+          if (sub === undefined) {
+            dirApprox = true
+            continue
+          }
+          if (sub.aborted) return { size: 0, approx: true, aborted: true }
+          dirTotal += sub.size
+          if (sub.approx) dirApprox = true
+        }
+      }
+    }
+    if (isAborted()) return { size: 0, approx: true, aborted: true }
+    if (cacheable && (depth === 0 || !dirApprox)) {
+      setDirSizeCache(key, { at: Date.now(), size: dirTotal, approx: dirApprox })
+    }
+    return { size: dirTotal, approx: dirApprox, aborted: false }
+  }
+
+  const outcome = await walk(root, 0)
+  if (outcome === undefined || outcome.aborted) return undefined
+  return { size: outcome.size, approx: outcome.approx }
+}
+
+/**
+ * Measure a set of directories for the explorer's size column (`fs.sizes`).
+ *
+ * Directories are measured with bounded concurrency under one shared
+ * {@link ProbeGate}; bottom-up memoization and singleflight dedup ensure
+ * overlapping parent/child paths do not duplicate work.
+ */
+export async function measureDirectories(
+  paths: readonly string[],
+  exclude?: ExcludeMatcher,
+  gate?: ProbeGate,
+  signal?: AbortSignal,
+): Promise<{ path: string; size: number; approx?: boolean }[]> {
+  const results = new Array<{ path: string; size: number; approx?: boolean } | undefined>(paths.length)
+  // Schedule deeper paths before their parents so small children finish fast
+  // and populate the cache for their ancestors' bottom-up sums.
+  const order = paths.map((path, index) => ({ path, index })).sort((a, b) => b.path.length - a.path.length)
+  await forEachItem(order, DIR_SIZE_CONCURRENCY, async ({ path, index }) => {
+    if (signal?.aborted === true) return
+    const measured = await measureDirectory(path, exclude, gate, DIR_SIZE_BUDGET_MS, signal)
+    if (measured === undefined) return
+    results[index] = {
+      path,
+      size: measured.size,
+      ...(measured.approx ? { approx: true } : {}),
+    }
+  })
+  return results.filter((entry): entry is { path: string; size: number; approx?: boolean } => entry !== undefined)
 }
 
 /** How many compact probes run in flight during one level listing. */
@@ -339,7 +696,7 @@ const COMPACT_PROBE_MAX = 32
  */
 async function probeCompactRows(rows: SidebarFsEntry[], exclude?: ExcludeMatcher, gate?: ProbeGate, concurrency = COMPACT_PROBE_CONCURRENCY): Promise<void> {
   let probed = 0
-  await forEachRow(rows, concurrency, async (row) => {
+  await forEachItem(rows, concurrency, async (row) => {
     if (!row.isDir || row.broken) return
     // The cap counts PROBES, not rows visited: rows the visitor skips (files,
     // broken links) cost nothing, and the increment happens before the await

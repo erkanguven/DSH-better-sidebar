@@ -123,6 +123,8 @@ export const de: Record<string, string> = {
   editorExplorerMergedDesc: 'Dateien wechseln im selben Fenster; neue Fenster starten mit geöffneter Baumansicht',
   editorExplorerSplit: 'Getrennt',
   editorExplorerSplitDesc: 'Fenster ohne Pfad sind der eigenständige Explorer (nur Dateibaum); jede Datei öffnet ein eigenes Fenster (mit angedocktem, standardmäßig eingeklapptem Baum)',
+  explorerFileSize: 'Datei- und Ordnergrößen anzeigen',
+  explorerFileSizeDesc: 'Zeigt die Größe in Bytes rechts neben jeder Datei- und Ordnerzeile an (Ordner werden asynchron rekursiv berechnet; unvollständige Summen sind mit ≥ markiert)',
   explorerExclude: 'Ausschlussmuster',
   explorerExcludeDesc: 'Entfernt übereinstimmende Einträge vollständig aus dem Dateibaum und der Suche (* und ? Wildcards, ein **/-Anfang trifft in jeder Tiefe); ausgeschlossene Einträge blockieren das Breadcrumb-Falten nie',
   explorerExcludePlaceholder: 'Muster hinzufügen, z. B. node_modules, *.log, **/.git',

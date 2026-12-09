@@ -135,6 +135,8 @@ export const ja: Record<string, string> = {
   editorExplorerMergedDesc: '同じウィンドウ内でファイルを切り替え。新しいウィンドウはファイルツューを展開した状態で開く',
   editorExplorerSplit: '個別',
   editorExplorerSplitDesc: 'パスなしウィンドウはエクスプローラー単体（ツリーのみ）。各ファイルは別ウィンドウで開く（ツリーは格納済み、デフォルトで折りたたみ）',
+  explorerFileSize: 'ファイルとフォルダのサイズを表示',
+  explorerFileSizeDesc: 'ファイルとフォルダ行の右端にサイズを表示します（フォルダは非同期で再帰集計され、上限に達した場合は ≥ で下限を示します）',
   explorerExclude: '除外パターン',
   explorerExcludeDesc: '一致するエントリをファイルツリーと検索から完全に除外します（* と ? をサポート、**/ 接頭辞で任意の深さに一致）。除外項はパンくず折りたたみを妨げません',
   explorerExcludePlaceholder: 'パターンを追加（例: node_modules、*.log、**/.git）',
