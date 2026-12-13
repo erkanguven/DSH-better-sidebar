@@ -2,14 +2,14 @@ import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { compileExcludePatterns } from '../src/exclude-patterns.ts'
+import { compileExcludePatterns } from '../src/host/fs/exclude-patterns.ts'
 import {
   createProbeGate,
   invalidateDirectoryCache,
   listDirectory,
   measureDirectories,
   measureDirectory,
-} from '../src/fs-tree.ts'
+} from '../src/host/fs/fs-tree.ts'
 import { exactFileSize, formatFileSize, sizeLabel } from '../src/client/file-size.ts'
 
 describe('formatFileSize / sizeLabel / exactFileSize', () => {

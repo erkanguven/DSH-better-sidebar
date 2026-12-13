@@ -131,6 +131,8 @@ export const es: Record<string, string> = {
   explorerExcludePlaceholder: "Añade un patrón; p. ej., node_modules, *.log, **/.git",
   explorerExcludeAdd: "Añadir",
   explorerExcludeRemove: "Quitar",
+  explorerFileSize: "Mostrar tamaños de archivos y carpetas",
+  explorerFileSizeDesc: "Muestra el tamaño de cada archivo y el tamaño recursivo de cada carpeta en el árbol de archivos",
   editorTreeToggle: "Panel del árbol de archivos",
   editorFileNotFound: "Archivo no encontrado: {path}",
   editorMarkdownPathHint: "Puede que Markdown haya consumido una barra invertida en esta ruta de Windows. Prueba con barras normales o pon la ruta en un bloque de código.",

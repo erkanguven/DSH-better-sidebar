@@ -2,8 +2,8 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, type FsLevel } from '../src/client/api.ts'
-import { FileTree } from '../src/client/FileTree.tsx'
+import { api, type FsLevel } from '../src/client/shell/api.ts'
+import { FileTree } from '../src/client/explorer/FileTree.tsx'
 import { setupReactAct } from './test-utils.ts'
 
 setupReactAct()
