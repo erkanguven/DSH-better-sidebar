@@ -21,7 +21,7 @@
  */
 import { createElement, useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from 'react'
 import clsx from 'clsx'
-import { IconChevronsUpDownOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconArchiveOutlineRegular, IconChevronsUpDownOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { api } from '../shell/api.ts'
 import type {
   BetterSidebarService, TreeDockDescriptor, TreeToolbarActionContext, TreeToolbarActionDescriptor,
@@ -113,6 +113,7 @@ export function TreePanel(props: {
   const [results, setResults] = useState<{ matches: string[]; dirs: string[]; truncated: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [downloadRootTick, setDownloadRootTick] = useState(0)
   /**
    * The explorer's row order (the header's sort control). Starts at the
    * default — name order, folders first — which is the order the host already
@@ -417,6 +418,13 @@ export function TreePanel(props: {
             disabled={busy}
             onClick={() => { folderInputRef.current?.click() }}
           />
+          <IconButton
+            label={t('zipDownload')}
+            title={t('zipDownload')}
+            icon={<IconArchiveOutlineRegular size={14} />}
+            disabled={busy || cwd === undefined}
+            onClick={() => { setDownloadRootTick(tick => tick + 1) }}
+          />
           {/* External toolbar actions (feature `treeToolbarActions`): one cell
               per registration, right of the upload controls. A descriptor may
               flip its own cell between start and stop with `pressed`, so the
@@ -548,6 +556,7 @@ export function TreePanel(props: {
         onPathRenamed={onPathRenamed}
         onPathDeleted={onPathDeleted}
         refreshTick={refreshTick}
+        downloadRootTick={downloadRootTick}
         onUploadRequest={startUpload}
         busy={busy}
         hidden={searching}

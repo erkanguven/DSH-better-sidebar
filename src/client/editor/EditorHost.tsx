@@ -25,10 +25,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createElement } from 'react'
 import clsx from 'clsx'
-import { Button, IconCheckOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCheckOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context } from '../../shared/context-types.ts'
 import type { EditLimitReason } from '../../shared/editor-limits.ts'
-import { api, mediaUrl, SidebarApiError, type SessionScope } from '../shell/api.ts'
+import { api, downloadUrl, mediaUrl, SidebarApiError, type SessionScope } from '../shell/api.ts'
 import { BinaryDownload } from './BinaryDownload.tsx'
 import { isDirectoryReadError, planFirstMatch, planFsReadOutcome, type EditorLoadAction } from './editor-load.ts'
 import { isWindowsAbsolutePath, markdownPathRepairCandidates } from './markdown-path-repair.ts'
@@ -781,6 +781,19 @@ export function EditorHost(props: {
     // Granular deps: only the two scope fields gate this decision.
   }, [ops, path, scope.sessionId, scope.cwd, toolbar?.dirty, toolbar?.mode])
 
+  const [copiedContent, setCopiedContent] = useState(false)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    setCopiedContent(false)
+    if (copiedTimerRef.current !== null) {
+      clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = null
+    }
+  }, [path])
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current)
+  }, [])
+
   const treeOpen = treeOpenOf(tab)
   /** Persist the panel flag on the tab (survives reloads with the layout). */
   const toggleTree = (): void => { patchMeta(ctx, tab, scope.sessionId, { treeOpen: !treeOpen }) }
@@ -866,6 +879,27 @@ export function EditorHost(props: {
     }
   }
 
+  const copyCurrentFileContent = (): void => {
+    if (load.status !== 'ready' || typeof load.content !== 'string') return
+    void writeClipboard(load.content).then(() => {
+      setCopiedContent(true)
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null
+        setCopiedContent(false)
+      }, 1500)
+    }).catch(() => {})
+  }
+  const downloadCurrentFile = (): void => {
+    if (showEmpty || isDir) return
+    const anchor = document.createElement('a')
+    anchor.href = downloadUrl(scope, path)
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+  }
+
   return (
     <div className={css.editor} data-sidebar-surface="editor">
       <div className={css.editorHeader}>
@@ -906,6 +940,24 @@ export function EditorHost(props: {
         )}
         {saveLabel !== '' && (
           <span className={clsx(css.editorStatus, toolbar?.saveState === 'failed' && css.editorStatusError)}>{saveLabel}</span>
+        )}
+        {!showEmpty && !isDir && load.status === 'ready' && typeof load.content === 'string' && (
+          <IconButton
+            size="sm"
+            label={copiedContent ? t('copied') : t('copy')}
+            title={copiedContent ? t('copied') : t('copy')}
+            icon={copiedContent ? <IconCheckOutlineRegular size={14} /> : <IconCopyOutlineRegular size={14} />}
+            onClick={copyCurrentFileContent}
+          />
+        )}
+        {!showEmpty && !isDir && (
+          <IconButton
+            size="sm"
+            label={t('download')}
+            title={t('download')}
+            icon={<IconDownloadOutlineRegular size={14} />}
+            onClick={downloadCurrentFile}
+          />
         )}
         {/* Manual refresh is NOT toolbar-gated: viewers without a hoisted
           toolbar (pdf / image / binary-download) see it too, so an on-disk

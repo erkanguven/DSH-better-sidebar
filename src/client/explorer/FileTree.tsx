@@ -178,6 +178,8 @@ interface RowActions {
   reference(path: string, isDir: boolean): void
   /** Run one externally registered file action (feature `fileActions`). */
   fileAction(id: string, path: string, isDir: boolean): void
+  /** Download a file (raw bytes) or directory (zip archive). */
+  download(path: string, isDir: boolean): void
   dragOver(event: DragEvent<HTMLDivElement>, dir: string): void
   drop(event: DragEvent<HTMLDivElement>, path: string, isDir: boolean): void
 }
@@ -367,6 +369,17 @@ const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
           }}
         />
       ))}
+      <IconButton
+        size="xs"
+        className={css.explorerAction}
+        label={t('download')}
+        title={t('download')}
+        icon={<IconDownloadOutlineRegular size={14} />}
+        onClick={(event) => {
+          event.stopPropagation()
+          actions.download(entry.path, false)
+        }}
+      />
       {label !== undefined && (
         <span
           className={css.explorerSize}
@@ -475,6 +488,17 @@ const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
             {t('referenceFile')}
           </button>
         )}
+      <IconButton
+        size="xs"
+        className={css.explorerAction}
+        label={t('zipDownload')}
+        title={t('zipDownload')}
+        icon={<IconArchiveOutlineRegular size={14} />}
+        onClick={(event) => {
+          event.stopPropagation()
+          actions.download(target.path, true)
+        }}
+      />
       {label !== undefined && (
         <span
           className={css.explorerSize}
@@ -545,6 +569,17 @@ const RootRow = memo(function RootRow(props: RootRowProps): ReactNode {
             {t('referenceFile')}
           </button>
         )}
+      <IconButton
+        size="xs"
+        className={css.explorerAction}
+        label={t('zipDownload')}
+        title={t('zipDownload')}
+        icon={<IconArchiveOutlineRegular size={14} />}
+        onClick={(event) => {
+          event.stopPropagation()
+          actions.download(path, true)
+        }}
+      />
       {label !== undefined && (
         <span
           className={css.explorerSize}
@@ -645,6 +680,8 @@ export function FileTree(props: {
   onPathDeleted?: (path: string, isDir: boolean) => void
   /** Bump to wipe the level cache and reload the visible set. */
   refreshTick: number
+  /** Bump to pack and download the workspace root directory as a ZIP archive. */
+  downloadRootTick?: number
   /** Upload into `dir` (absolute, inside the workspace); runs in the caller. */
   onUploadRequest: (dir: string, items: UploadItem[]) => void
   /** True while an upload is in flight (drops are ignored). */
@@ -690,7 +727,7 @@ export function FileTree(props: {
     sessionId, cwd, expanded, revealed, onOpenFileNewTab, onOpenFileSide,
     openInApp, openWithTargets, openWithPinned, openWithSsh, onOpenWith, onToggleOpenWithPin,
     openWithShowPluginTargets, exclude, showFileSize,
-    onPathRenamed, onPathDeleted, refreshTick, onUploadRequest, busy, hidden, visible, service,
+    onPathRenamed, onPathDeleted, refreshTick, downloadRootTick = 0, onUploadRequest, busy, hidden, visible, service,
   } = props
   const showSize = showFileSize === true
   const sort = props.sort ?? DEFAULT_FILE_TREE_SORT
@@ -1562,14 +1599,20 @@ export function FileTree(props: {
     }
   }, [])
 
+  const downloadHandlerRef = useRef<(path: string, isDir: boolean) => void>(() => {})
+  const handleDownload = useCallback((path: string, isDir: boolean): void => {
+    downloadHandlerRef.current(path, isDir)
+  }, [])
+
   const actions = useMemo<RowActions>(() => ({
     activate: handleActivate,
     contextMenu: handleContextMenu,
     reference: handleReference,
     fileAction: handleFileAction,
+    download: handleDownload,
     dragOver: handleRowDragOver,
     drop: handleDrop,
-  }), [handleActivate, handleContextMenu, handleReference, handleFileAction, handleRowDragOver, handleDrop])
+  }), [handleActivate, handleContextMenu, handleReference, handleFileAction, handleDownload, handleRowDragOver, handleDrop])
 
   // ── New folder ─────────────────────────────────────────────────────────
   const newFolderRef = useRef(newFolder)
@@ -2168,6 +2211,19 @@ export function FileTree(props: {
       })
   }
 
+  downloadHandlerRef.current = (path: string, isDir: boolean): void => {
+    if (isDir) downloadArchive([path])
+    else downloadFile(path)
+  }
+
+  const lastDownloadRootTickRef = useRef(downloadRootTick)
+  useEffect(() => {
+    if (downloadRootTick !== lastDownloadRootTickRef.current) {
+      lastDownloadRootTickRef.current = downloadRootTick
+      if (cwd !== undefined) downloadHandlerRef.current(cwd, true)
+    }
+  }, [downloadRootTick, cwd])
+
   const root = cwd
 
   // Membership is tested per rendered row (deep trees run this thousands of
@@ -2587,6 +2643,14 @@ export function FileTree(props: {
             <div className={css.explorerSelectionBar} role="toolbar" aria-label={t('filesSelected', { count: selected.size })}>
               <span className={css.explorerSelectionText}>{t('filesSelected', { count: selected.size })}</span>
               <span className={css.explorerSelectionActions}>
+                <ActionButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={archiveBusy}
+                  onClick={() => { downloadArchive([...selected]) }}
+                >
+                  {t('zipDownload')}
+                </ActionButton>
                 <ActionButton size="sm" variant="ghost" onClick={copySelectedPaths}>{t('copyPaths')}</ActionButton>
                 <ActionButton size="sm" variant="ghost" onClick={() => {
                   const armed = scopeOf(propsRef.current)
