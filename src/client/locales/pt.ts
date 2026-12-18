@@ -225,6 +225,7 @@ export const pt: Record<string, string> = {
   terminalUnavailable: 'O host não fornece capacidade de terminal',
   terminalGone: 'Esse terminal não existe mais — crie um novo',
   terminalNew: 'Novo terminal',
+  terminalPaste: 'Colar',
   preview: 'Pré-visualizar',
   toc: 'Sumário',
   edit: 'Editar',

@@ -231,6 +231,7 @@ export const es: Record<string, string> = {
   terminalUnavailable: "El host no ofrece ninguna capacidad de terminal",
   terminalGone: "Ese terminal ya no existe; inicia uno nuevo",
   terminalNew: "Nuevo terminal",
+  terminalPaste: 'Pegar',
   preview: "Vista previa",
   toc: "Tabla de contenido",
   edit: "Editar",

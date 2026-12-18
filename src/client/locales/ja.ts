@@ -240,6 +240,7 @@ export const ja: Record<string, string> = {
   terminalUnavailable: 'ホストがターミナル機能を提供していません',
   terminalGone: 'そのターミナルは既に存在しません。新しく作成できます',
   terminalNew: '新しいターミナル',
+  terminalPaste: '貼り付け',
   preview: 'プレビュー',
   toc: '目次',
   edit: '編集',

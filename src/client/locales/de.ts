@@ -228,6 +228,7 @@ export const de: Record<string, string> = {
   terminalUnavailable: 'Der Host stellt keine Terminal-Funktion bereit',
   terminalGone: 'Dieses Terminal existiert nicht mehr – ein neues kann gestartet werden',
   terminalNew: 'Neues Terminal',
+  terminalPaste: 'Einfügen',
   preview: 'Vorschau',
   toc: 'Inhaltsverzeichnis',
   edit: 'Bearbeiten',

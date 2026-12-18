@@ -234,6 +234,7 @@ export const fr: Record<string, string> = {
   terminalUnavailable: 'L’hôte ne fournit pas de terminal',
   terminalGone: 'Ce terminal n’existe plus — vous pouvez en créer un',
   terminalNew: 'Nouveau terminal',
+  terminalPaste: 'Coller',
   preview: 'Aperçu',
   toc: 'Sommaire',
   edit: 'Modifier',

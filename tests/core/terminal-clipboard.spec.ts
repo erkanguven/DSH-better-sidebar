@@ -6,7 +6,7 @@
  * a pure function because jsdom cannot open a real xterm emulator.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { terminalClipboardKey, type TerminalClipboardFace, type TerminalClipboardTarget } from '../../src/client/terminal/terminal-clipboard.ts'
+import { terminalClipboardKey, terminalClipboardPaste, type TerminalClipboardFace, type TerminalClipboardTarget } from '../../src/client/terminal/terminal-clipboard.ts'
 
 function key(name: string, overrides: Partial<KeyboardEvent> = {}): KeyboardEvent {
   return {
@@ -101,6 +101,25 @@ describe('terminal clipboard keys', () => {
     const term = target(null)
     expect(terminalClipboardKey(key('v'), term, clipboard(''))).toBe(false)
     await Promise.resolve()
+    expect(term.pasted).toEqual([])
+  })
+})
+
+describe('terminalClipboardPaste', () => {
+  it('pastes non-empty clipboard text and returns true', async () => {
+    const term = target(null)
+    const ok = await terminalClipboardPaste(term, clipboard('ls -la'))
+    expect(ok).toBe(true)
+    expect(term.pasted).toEqual(['ls -la'])
+  })
+
+  it('returns false when clipboard is empty, unavailable, or rejected', async () => {
+    const term = target(null)
+    expect(await terminalClipboardPaste(term, clipboard(''))).toBe(false)
+    expect(await terminalClipboardPaste(term, undefined)).toBe(false)
+    expect(await terminalClipboardPaste(term, {
+      readText: vi.fn(async () => { throw new Error('denied') }),
+    })).toBe(false)
     expect(term.pasted).toEqual([])
   })
 })

@@ -238,6 +238,7 @@ export const ru: Record<string, string> = {
   terminalUnavailable: 'Хост не предоставляет терминал',
   terminalGone: 'Этот терминал больше не существует — создайте новый',
   terminalNew: 'Новый терминал',
+  terminalPaste: 'Вставить',
   preview: 'Предпросмотр',
   toc: 'Оглавление',
   edit: 'Изменить',

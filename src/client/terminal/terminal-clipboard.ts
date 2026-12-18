@@ -53,10 +53,30 @@ export function terminalClipboardKey(
   if (key === 'v') {
     if (clipboard === undefined) return true
     event.preventDefault()
-    void clipboard.readText().then((text) => {
-      if (text !== '') terminal.paste(text)
-    }).catch(() => {})
+    void terminalClipboardPaste(terminal, clipboard)
     return false
   }
   return true
+}
+
+/**
+ * Read text from the browser clipboard and paste it into xterm.
+ *
+ * Used by both Ctrl/Cmd+V and the explicit Paste button (for touch/mobile
+ * devices where a browser paste menu does not appear on the xterm canvas).
+ * Returns `true` when non-empty text was pasted.
+ */
+export async function terminalClipboardPaste(
+  terminal: Pick<TerminalClipboardTarget, 'paste'>,
+  clipboard: Pick<TerminalClipboardFace, 'readText'> | undefined,
+): Promise<boolean> {
+  if (clipboard === undefined || typeof clipboard.readText !== 'function') return false
+  try {
+    const text = await clipboard.readText()
+    if (text === '') return false
+    terminal.paste(text)
+    return true
+  } catch {
+    return false
+  }
 }
