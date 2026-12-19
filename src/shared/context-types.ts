@@ -195,6 +195,8 @@ export interface SidebarSessionSummary {
   parentId?: string
   /** Whether the session's agent is currently running. */
   running?: boolean
+  /** Last activity timestamp (epoch ms) published by the host session store. */
+  updatedAt?: number
 }
 
 /** Durable parent/child address that selects subagent transport in the client. */

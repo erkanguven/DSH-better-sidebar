@@ -24,6 +24,7 @@ import { registerNativeSurface } from './native/index.ts'
 import { createNativeGuideCatalog } from './native/guide-catalog.ts'
 import { createHostTabCatalog } from './native/host-tabs.ts'
 import { registerBottomToggle } from './shell/BottomToggle.tsx'
+import { registerSessionRowDate } from './shell/SessionRowDate.tsx'
 import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './shell/ContextDiagnostics.tsx'
 import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './shell/link-intercept.ts'
@@ -692,6 +693,8 @@ export function apply(ctx: Context): void {
       label: () => t('settingsNav'),
       inject: () => ({ store: sidebarStore, service, guideCatalog: nativeGuide.catalog, hostTabs: nativeHostTabs.catalog }),
     }, SideCardSection))
+
+    registerSessionRowDate(ctx)
   } catch (error) {
     fail('load', error)
   }

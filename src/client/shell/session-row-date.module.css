@@ -1,0 +1,25 @@
+/*
+ * Smart compact timestamp rendered in `sidebar.session.row.trailing`.
+ *
+ * On hover-capable desktops, the host workspace browser already paints its own
+ * relative timestamp in `.rowResting` and swaps it for actions on hover. On
+ * touch devices (`@media (hover: none)`), the host hides its built-in
+ * `.timestamp` to make room for the permanent "..." menu trigger, leaving this
+ * trailing slot visible right beside "...".
+ */
+
+.date {
+  display: none;
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+
+@media (hover: none) {
+  .date {
+    display: inline;
+  }
+}
