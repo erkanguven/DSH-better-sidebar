@@ -1,9 +1,9 @@
 /**
- * Daily Sessions grouping logic and official panel slot registration.
+ * Daily Sessions grouping logic.
  */
-import { describe, expect, it, vi } from 'vitest'
-import { DAILY_SESSIONS_PANEL_ID, groupSessionsByDay, registerDailySessionsPanel } from '../../src/client/shell/DailySessionsPanel.tsx'
-import type { Context, SidebarSessionSummary } from '../../src/shared/context-types.ts'
+import { describe, expect, it } from 'vitest'
+import { groupSessionsByDay } from '../../src/client/shell/DailySessionsPanel.tsx'
+import type { SidebarSessionSummary } from '../../src/shared/context-types.ts'
 
 describe('groupSessionsByDay', () => {
   const now = new Date(2026, 11, 19, 21, 50, 0).getTime()
@@ -49,29 +49,5 @@ describe('groupSessionsByDay', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]?.isToday).toBe(true)
     expect(groups[0]?.items[0]?.id).toBe('s-old')
-  })
-})
-
-describe('registerDailySessionsPanel', () => {
-  it('registers both sidebar.panellist and main slots', () => {
-    const register = vi.fn(() => () => {})
-    const inject = vi.fn((_key: string, cb: () => () => void) => cb())
-    const ctx = {
-      slots: { inject, register },
-      sessions: { list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} } },
-      locale: { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
-    } as unknown as Context
-
-    registerDailySessionsPanel(ctx)
-    expect(inject).toHaveBeenCalledWith('sidebar.panellist', expect.any(Function))
-    expect(inject).toHaveBeenCalledWith('main', expect.any(Function))
-    expect(register).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'sidebar.panellist', id: DAILY_SESSIONS_PANEL_ID }),
-      expect.any(Function),
-    )
-    expect(register).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'main', key: DAILY_SESSIONS_PANEL_ID }),
-      expect.any(Function),
-    )
   })
 })

@@ -7,12 +7,10 @@
  * session opens it directly via `uiWorkspace.openSession` (falling back to
  * `sessions.open`).
  */
-import { createElement, useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Context, SidebarSessionSummary } from '../../shared/context-types.ts'
 import { t } from '../locales/index.ts'
 import css from './daily-sessions.module.css'
-
-export const DAILY_SESSIONS_PANEL_ID = 'better-sidebar-daily-sessions'
 
 export interface DailySessionItem {
   readonly id: string
@@ -121,26 +119,6 @@ export function groupSessionsByDay(
   }))
 }
 
-function DailySessionsIcon({ size = 16 }: { size?: number }): ReactNode {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="2" y="3" width="12" height="11" rx="1.75" />
-      <path d="M5 1.75v2.25M11 1.75v2.25M2 6.5h12" />
-      <path d="M5 9.5h2M9 9.5h2M5 11.75h2" />
-    </svg>
-  )
-}
-
 interface WorkspaceNavigationFace {
   openSession?: (sessionId: string) => void
 }
@@ -154,7 +132,8 @@ function openSessionFromPanel(ctx: Context, sessionId: string): void {
   ctx.sessions.open?.(sessionId)
 }
 
-function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
+/** Daily Sessions sidebar tab view. */
+export function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
   const subscribeList = useCallback((listener: () => void) => ctx.sessions.list.subscribe(listener), [ctx])
   const getList = useCallback(() => ctx.sessions.list.getSnapshot(), [ctx])
   const listSnapshot = useSyncExternalStore(subscribeList, getList, getList)
@@ -250,32 +229,4 @@ function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
       </div>
     </div>
   )
-}
-
-/** Register the Daily Sessions entry in `sidebar.panellist` and its `main` panel. */
-export function registerDailySessionsPanel(ctx: Context): () => void {
-  const offNav = ctx.slots.inject('sidebar.panellist', () =>
-    ctx.slots.register(
-      {
-        name: 'sidebar.panellist',
-        id: DAILY_SESSIONS_PANEL_ID,
-        order: 7,
-        label: () => t('dailySessionsNav'),
-      },
-      DailySessionsIcon,
-    ),
-  )
-  const offMain = ctx.slots.inject('main', () =>
-    ctx.slots.register(
-      {
-        name: 'main',
-        key: DAILY_SESSIONS_PANEL_ID,
-      },
-      () => createElement(DailySessionsPanel, { ctx }),
-    ),
-  )
-  return () => {
-    offNav()
-    offMain()
-  }
 }

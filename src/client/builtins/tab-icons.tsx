@@ -21,7 +21,7 @@ import {
   VscTerminal,
 } from 'react-icons/vsc'
 /** The styled wrapper classes; typed so a renamed rule fails the build. */
-const css = styles as Record<'files' | 'clues' | 'changes' | 'tasks' | 'sidechat' | 'terminal', string>
+const css = styles as Record<'files' | 'clues' | 'changes' | 'tasks' | 'sidechat' | 'terminal' | 'daily', string>
 
 /** One tab type's glyph, sized by the caller's surface (14px in a strip). */
 export type TabIcon = (size: number) => ReactNode
@@ -64,5 +64,14 @@ export const cluesTabIcon: TabIcon = (size) => themed(css.clues,
     <path d="M3 13H2.5A1.5 1.5 0 0 1 1 11.5v-8A1.5 1.5 0 0 1 2.5 2h10A1.5 1.5 0 0 1 14 3.5V4" stroke="currentColor" strokeWidth="1.5" />
     <rect x="5" y="6" width="13" height="12" rx="2" stroke="currentColor" strokeWidth="1.5" />
     <path d="M12 6v6l2-1.5 2 1.5V6M8 14h3M8 16h5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>,
+)
+
+/** Daily sessions: calendar glyph grouped by day. */
+export const dailySessionsTabIcon: TabIcon = (size) => themed(css.daily,
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <rect x="2" y="3" width="12" height="11" rx="1.75" />
+    <path d="M5 1.75v2.25M11 1.75v2.25M2 6.5h12" />
+    <path d="M5 9.5h2M9 9.5h2M5 11.75h2" />
   </svg>,
 )

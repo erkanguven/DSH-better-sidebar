@@ -20,7 +20,7 @@
  */
 import { IconCodeOutlineRegular, IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
-  changesTabIcon, filesTabIcon, sidechatTabIcon, tasksTabIcon, terminalTabIcon,
+  changesTabIcon, dailySessionsTabIcon, filesTabIcon, sidechatTabIcon, tasksTabIcon, terminalTabIcon,
 } from './tab-icons.tsx'
 import { t } from '../locales/index.ts'
 import { openSidebarFile } from '../explorer/sidebar-file.ts'
@@ -34,6 +34,7 @@ import { LazyTerminalBottom } from '../terminal/TerminalLazy.tsx'
 import { INSTANCE_FIELD, closeBottomTerminal, webTerminals } from '../terminal/terminal-client.ts'
 import { SIDECHAT_NATIVE_KIND } from '../native/tab-kinds.ts'
 import { SideChatHome } from '../sidechat/SideChatHome.tsx'
+import { DailySessionsPanel } from '../shell/DailySessionsPanel.tsx'
 import type { Context } from '../../shared/context-types.ts'
 import type { TabDescriptor } from '../service.ts'
 
@@ -256,6 +257,15 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
       // when it is missing. It keeps the host's one-page identity per session
       // instead of minting an occurrence per thread.
       component: ({ ctx, scope }) => <SideChatHome ctx={ctx} sessionId={scope.sessionId} />,
+    },
+    {
+      id: 'daily-sessions',
+      title: () => t('dailySessionsNav'),
+      description: () => t('dailySessionsTitle'),
+      icon: dailySessionsTabIcon,
+      order: 25,
+      single: true,
+      component: ({ ctx }) => <DailySessionsPanel ctx={ctx} />,
     },
     {
       // The bottom workbench's terminal (#774). NOT the host's right-Sidebar
