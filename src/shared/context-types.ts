@@ -197,6 +197,8 @@ export interface SidebarSessionSummary {
   running?: boolean
   /** Last activity timestamp (epoch ms) published by the host session store. */
   updatedAt?: number
+  /** Whether the session is an unsent blank placeholder. */
+  blank?: boolean
 }
 
 /** Durable parent/child address that selects subagent transport in the client. */

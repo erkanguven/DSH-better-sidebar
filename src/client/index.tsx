@@ -25,6 +25,7 @@ import { createNativeGuideCatalog } from './native/guide-catalog.ts'
 import { createHostTabCatalog } from './native/host-tabs.ts'
 import { registerBottomToggle } from './shell/BottomToggle.tsx'
 import { registerSessionRowDate } from './shell/SessionRowDate.tsx'
+import { registerDailySessionsPanel } from './shell/DailySessionsPanel.tsx'
 import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './shell/ContextDiagnostics.tsx'
 import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './shell/link-intercept.ts'
@@ -695,6 +696,7 @@ export function apply(ctx: Context): void {
     }, SideCardSection))
 
     registerSessionRowDate(ctx)
+    registerDailySessionsPanel(ctx)
   } catch (error) {
     fail('load', error)
   }
