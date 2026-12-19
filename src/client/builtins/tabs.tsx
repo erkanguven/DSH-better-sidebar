@@ -265,7 +265,7 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
       icon: dailySessionsTabIcon,
       order: 25,
       single: true,
-      component: ({ ctx }) => <DailySessionsPanel ctx={ctx} />,
+      component: ({ ctx, scope }) => <DailySessionsPanel ctx={ctx} activeSessionId={scope.sessionId} />,
     },
     {
       // The bottom workbench's terminal (#774). NOT the host's right-Sidebar

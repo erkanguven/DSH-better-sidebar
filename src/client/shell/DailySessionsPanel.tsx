@@ -180,7 +180,7 @@ async function wipeSessionById(sessionId: string): Promise<string[]> {
 }
 
 /** Daily Sessions sidebar tab view with multi-select and day-group permanent delete. */
-export function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
+export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; activeSessionId?: string }): ReactNode {
   const subscribeList = useCallback((listener: () => void) => ctx.sessions.list.subscribe(listener), [ctx])
   const getList = useCallback(() => ctx.sessions.list.getSnapshot(), [ctx])
   const listSnapshot = useSyncExternalStore(subscribeList, getList, getList)
@@ -214,7 +214,9 @@ export function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
       .filter((g) => g.items.length > 0)
   }, [listSnapshot, activeLocale, query])
 
-  const totalCount = useMemo(() => groups.reduce((acc, g) => acc + g.items.length, 0), [groups])
+  const allVisibleIds = useMemo(() => groups.flatMap((g) => g.items.map((item) => item.id)), [groups])
+  const totalCount = allVisibleIds.length
+  const allVisibleSelected = totalCount > 0 && allVisibleIds.every((id) => selected.has(id))
   const searching = query.trim() !== ''
   const busy = deleting !== null
 
@@ -228,6 +230,17 @@ export function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
     setSelected(new Set())
     setConfirming(false)
     setDeleteError(null)
+  }
+
+  const toggleAllVisible = (): void => {
+    if (busy || totalCount === 0) return
+    setConfirming(false)
+    setDeleteError(null)
+    if (allVisibleSelected) {
+      setSelected(new Set())
+    } else {
+      setSelected(new Set(allVisibleIds))
+    }
   }
 
   const toggleOne = (id: string): void => {
@@ -301,6 +314,16 @@ export function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
           <h2 className={css.title}>{t('dailySessionsTitle')}</h2>
           <div className={css.headerActions}>
             <span className={css.totalBadge}>{totalCount}</span>
+            {selecting && totalCount > 0 && (
+              <button
+                type="button"
+                className={css.selectBtn}
+                disabled={busy}
+                onClick={toggleAllVisible}
+              >
+                {t('dailySessionsAll')}
+              </button>
+            )}
             {totalCount > 0 && (
               <button
                 type="button"
@@ -362,11 +385,13 @@ export function DailySessionsPanel({ ctx }: { ctx: Context }): ReactNode {
                     <div className={css.rows}>
                       {group.items.map((item) => {
                         const checked = selected.has(item.id)
+                        const isActive = !selecting && activeSessionId !== undefined && item.id === activeSessionId
                         return (
                           <button
                             key={item.id}
                             type="button"
                             className={css.row}
+                            data-active={isActive ? 'true' : undefined}
                             disabled={busy}
                             onClick={() => {
                               if (selecting) toggleOne(item.id)

@@ -249,6 +249,7 @@ export const ja: Record<string, string> = {
   dailySessionsEmpty: 'セッションが見つかりません',
   dailySessionsUntitled: '無題',
   dailySessionsSelect: '選択',
+  dailySessionsAll: 'すべて',
   dailySessionsCancel: 'キャンセル',
   dailySessionsDelete: '削除',
   dailySessionsConfirmDelete: '完全に削除しますか？',

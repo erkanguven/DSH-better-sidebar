@@ -237,6 +237,7 @@ export const de: Record<string, string> = {
   dailySessionsEmpty: 'Keine Sitzungen gefunden',
   dailySessionsUntitled: 'Unbenannt',
   dailySessionsSelect: 'Auswählen',
+  dailySessionsAll: 'Alle',
   dailySessionsCancel: 'Abbrechen',
   dailySessionsDelete: 'Löschen',
   dailySessionsConfirmDelete: 'Endgültig löschen?',

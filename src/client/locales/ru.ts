@@ -247,6 +247,7 @@ export const ru: Record<string, string> = {
   dailySessionsEmpty: 'Сессии не найдены',
   dailySessionsUntitled: 'Без названия',
   dailySessionsSelect: 'Выбрать',
+  dailySessionsAll: 'Все',
   dailySessionsCancel: 'Отмена',
   dailySessionsDelete: 'Удалить',
   dailySessionsConfirmDelete: 'Удалить навсегда?',
