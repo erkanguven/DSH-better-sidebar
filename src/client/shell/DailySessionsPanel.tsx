@@ -126,13 +126,20 @@ interface WorkspaceNavigationFace {
   selection?: { getSnapshot?: () => { sessionId?: string } | undefined }
 }
 
+interface BetterSidebarTabOpener {
+  openTab?: (seed: { type: string }, scope?: { sessionId: string }) => void
+}
+
 function openSessionFromPanel(ctx: Context, sessionId: string): void {
-  const uiWorkspace = (ctx as unknown as { get?: (name: string) => unknown }).get?.('uiWorkspace') as WorkspaceNavigationFace | undefined
+  const probe = ctx as unknown as { get?: (name: string) => unknown }
+  const uiWorkspace = probe.get?.('uiWorkspace') as WorkspaceNavigationFace | undefined
   if (typeof uiWorkspace?.openSession === 'function') {
     uiWorkspace.openSession(sessionId)
-    return
+  } else {
+    ctx.sessions.open?.(sessionId)
   }
-  ctx.sessions.open?.(sessionId)
+  const betterSidebar = probe.get?.('betterSidebar') as BetterSidebarTabOpener | undefined
+  betterSidebar?.openTab?.({ type: 'daily-sessions' }, { sessionId })
 }
 
 function clearIfOpenSession(ctx: Context, removedIds: ReadonlySet<string>): void {
