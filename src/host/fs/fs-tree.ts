@@ -1,3 +1,5 @@
+import type { Dir, Dirent } from 'node:fs'
+import type { ExcludeMatcher } from './exclude-patterns.ts'
 /**
  * Single-level directory listing for the sidebar explorer.
  *
@@ -17,10 +19,9 @@
  * for the explorer's breadcrumb folding.
  */
 import { lstat, opendir, readdir, stat } from 'node:fs/promises'
-import type { Dir, Dirent } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve, sep } from 'node:path'
+import { DIRECTORY_CACHE_TTL_MS } from '../../shared/fs-batch.ts'
 import { SidebarError } from '../wire.ts'
-import type { ExcludeMatcher } from './exclude-patterns.ts'
 
 /** One explorer row. */
 export interface SidebarFsEntry {
@@ -71,12 +72,23 @@ export interface SidebarFsListing {
  * only differ in case (`A` before `a`).
  */
 export function compareEntries(a: SidebarFsEntry, b: SidebarFsEntry): number {
-  if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
+  if (a.isDir !== b.isDir) {
+    return a.isDir
+      ? -1
+      : 1
+  }
   const la = a.name.toLowerCase()
   const lb = b.name.toLowerCase()
-  if (la !== lb) return la < lb ? -1 : 1
-  if (a.name === b.name) return 0
-  return a.name < b.name ? -1 : 1
+  if (la !== lb) {
+    return la < lb
+      ? -1
+      : 1
+  }
+  if (a.name === b.name)
+    return 0
+  return a.name < b.name
+    ? -1
+    : 1
 }
 
 /** How many symlink target stats run in flight during one level listing. */
@@ -88,7 +100,7 @@ const SYMLINK_PROBE_CONCURRENCY = 32
  * changes for perceptibly long, and every writer invalidates it explicitly
  * anyway (see {@link invalidateDirectoryCache}).
  */
-export const DIRECTORY_CACHE_TTL_MS = 1_500
+export { DIRECTORY_CACHE_TTL_MS }
 
 /**
  * The level cache, keyed by `"<absoluteDir>\0<cap>\0<excludeKey>"`.
@@ -105,7 +117,7 @@ export const DIRECTORY_CACHE_TTL_MS = 1_500
  * another (the user's edit must show up on the next read, and the pattern list
  * travels WITH the request — see {@link ExcludeMatcher.key}).
  */
-const directoryCache = new Map<string, { at: number; listing: SidebarFsListing }>()
+const directoryCache = new Map<string, { at: number, listing: SidebarFsListing }>()
 
 /**
  * Cache key of one level read. The size flag is part of the key: a listing
@@ -137,7 +149,8 @@ export function invalidateDirectoryCache(path?: string): void {
   const target = resolve(path)
   const prefix = `${target}\0`
   for (const key of directoryCache.keys()) {
-    if (key.startsWith(prefix)) directoryCache.delete(key)
+    if (key.startsWith(prefix))
+      directoryCache.delete(key)
   }
 }
 
@@ -150,14 +163,16 @@ async function listDirectoryCached(path: string, maxEntries: number, exclude?: E
   const now = Date.now()
   const hit = directoryCache.get(key)
   // A cached level runs no filesystem probe at all, so it never spends budget.
-  if (hit !== undefined && now - hit.at < DIRECTORY_CACHE_TTL_MS) return hit.listing
+  if (hit !== undefined && now - hit.at < DIRECTORY_CACHE_TTL_MS)
+    return hit.listing
   const listing = await readDirectory(path, maxEntries, exclude, gate, withSize)
   // Bounded: a deep walk of many directories must not grow this map without
   // limit (entries are tiny, but an unbounded map in a long-lived host is a
   // leak). Map iteration order is insertion order, so the first key is oldest.
   if (directoryCache.size >= DIRECTORY_CACHE_MAX) {
     const oldest = directoryCache.keys().next().value
-    if (oldest !== undefined) directoryCache.delete(oldest)
+    if (oldest !== undefined)
+      directoryCache.delete(oldest)
   }
   directoryCache.set(key, { at: now, listing })
   return listing
@@ -190,10 +205,13 @@ async function readDirectory(path: string, maxEntries: number, exclude?: Exclude
     // roughly half the wall time of `for await (const dirent of await opendir())`
     // and gives the same Dirent objects.
     dirents = await readdir(path, { withFileTypes: true })
-  } catch (error) {
+  }
+  catch (error) {
     throw new SidebarError('fs-error', `cannot list "${path}": ${messageOf(error)}`, 400)
   }
-  const prefix = path.endsWith(sep) ? path : `${path}${sep}`
+  const prefix = path.endsWith(sep)
+    ? path
+    : `${path}${sep}`
   // The user's exclude list removes matched rows entirely (VS Code's
   // files.exclude semantics) — BEFORE the cap, so an excluded entry never
   // consumes a row of the level's budget, and the same compiled matcher
@@ -205,7 +223,9 @@ async function readDirectory(path: string, maxEntries: number, exclude?: Exclude
   // Build rows ONLY for the rows that survive the cap: composing a row costs
   // ~0.3µs (path concat + three flags), so an uncapped 10k level would spend
   // ~3ms on rows nobody will see.
-  const kept = truncated ? visible.slice(0, maxEntries) : visible
+  const kept = truncated
+    ? visible.slice(0, maxEntries)
+    : visible
   const rows: SidebarFsEntry[] = new Array(kept.length)
   for (let index = 0; index < kept.length; index += 1) {
     const dirent = kept[index]!
@@ -229,13 +249,15 @@ async function readDirectory(path: string, maxEntries: number, exclude?: Exclude
   // and a broken link gets none. Directory sums are deliberately NOT computed
   // inline — they are fetched separately via `fs.sizes` so listings never
   // stall on a deep folder walk.
-  if (withSize) await probeFileSizes(rows, gate)
+  if (withSize)
+await probeFileSizes(rows, gate)
   // Mark singleton-directory rows AFTER the symlink probe (it finalizes
   // isDir/broken), so the client can fold compact chains without an extra
   // round trip per collapsed level. A TRUNCATED level is skipped entirely: the
   // rows on screen are a slice of a level too wide to be worth folding, and
   // the fold mark would be decided by the cap rather than by the directory.
-  if (!truncated) await probeCompactRows(rows, exclude, gate)
+  if (!truncated)
+    await probeCompactRows(rows, exclude, gate)
   rows.sort(compareEntries)
   return { path, entries: rows, truncated }
 }
@@ -257,7 +279,7 @@ export interface ProbeGate {
    * @param task - the probe; it must not acquire the gate itself.
    * @returns the task's own result.
    */
-  run<T>(task: () => Promise<T>): Promise<T>
+  run: <T>(task: () => Promise<T>) => Promise<T>
 }
 
 /**
@@ -288,7 +310,8 @@ export function createProbeGate(limit = PROBE_BUDGET): ProbeGate {
       await acquire()
       try {
         return await task()
-      } finally {
+      }
+      finally {
         release()
       }
     },
@@ -299,13 +322,17 @@ export function createProbeGate(limit = PROBE_BUDGET): ProbeGate {
  * Visit every item with at most `concurrency` visitors in flight, in order.
  */
 async function forEachItem<T>(items: readonly T[], concurrency: number, visit: (item: T) => Promise<void>): Promise<void> {
-  if (items.length === 0) return
+  if (items.length === 0)
+return
   let next = 0
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+  const workers = Array.from({
+    length: Math.min(concurrency, items.length),
+  }, async () => {
     for (;;) {
       const index = next
       next += 1
-      if (index >= items.length) return
+      if (index >= items.length)
+        return
       await visit(items[index]!)
     }
   })
@@ -322,17 +349,22 @@ async function forEachItem<T>(items: readonly T[], concurrency: number, visit: (
  * @returns the probe's own result.
  */
 function runProbe<T>(gate: ProbeGate | undefined, task: () => Promise<T>): Promise<T> {
-  return gate === undefined ? task() : gate.run(task)
+  return gate === undefined
+    ? task()
+    : gate.run(task)
 }
 
 /** Probe each symlink row's target once (bounded concurrency, order-preserving). */
 async function probeSymlinkTargets(rows: SidebarFsEntry[], gate?: ProbeGate, concurrency = SYMLINK_PROBE_CONCURRENCY): Promise<void> {
   await forEachItem(rows, concurrency, async (row) => {
-    if (!row.isSymlink) return
+    if (!row.isSymlink)
+      return
     // stat follows the chain; any failure (missing target, ELOOP, permission)
     // leaves the row as a broken file-shaped link the editor refuses to read.
     const info = await runProbe(gate, () => stat(row.path)).catch(() => undefined)
-    row.isDir = info !== undefined ? info.isDirectory() : row.isDir
+    row.isDir = info !== undefined
+      ? info.isDirectory()
+      : row.isDir
     row.broken = info === undefined
   })
 }
@@ -356,11 +388,16 @@ const SIZE_PROBE_MAX = 1000
 async function probeFileSizes(rows: SidebarFsEntry[], gate?: ProbeGate, concurrency = SIZE_PROBE_CONCURRENCY): Promise<void> {
   let probed = 0
   await forEachItem(rows, concurrency, async (row) => {
-    if (row.broken || row.isDir) return
-    if (probed >= SIZE_PROBE_MAX) return
+    if (row.broken || row.isDir)
+return
+    if (probed >= SIZE_PROBE_MAX)
+return
     probed += 1
-    const info = await runProbe(gate, () => (row.isSymlink ? stat(row.path) : lstat(row.path))).catch(() => undefined)
-    if (info === undefined) return
+    const info = await runProbe(gate, () => (row.isSymlink
+? stat(row.path)
+: lstat(row.path))).catch(() => undefined)
+    if (info === undefined)
+return
     if (info.isDirectory()) {
       row.isDir = true
       return
@@ -398,17 +435,20 @@ export interface DirectorySize {
   approx: boolean
 }
 
-const dirSizeCache = new Map<string, { at: number; size: number; approx: boolean }>()
+const dirSizeCache = new Map<string, { at: number, size: number, approx: boolean }>()
 
 function dirSizeCacheKey(path: string, exclude?: ExcludeMatcher): string {
   return `${path}\0${exclude?.key ?? ''}`
 }
 
-function setDirSizeCache(key: string, entry: { at: number; size: number; approx: boolean }): void {
-  if (dirSizeCache.has(key)) dirSizeCache.delete(key)
+function setDirSizeCache(key: string, entry: { at: number, size: number, approx: boolean }): void {
+  if (dirSizeCache.has(key)) {
+ dirSizeCache.delete(key)
+}
   else if (dirSizeCache.size >= DIR_SIZE_CACHE_MAX) {
     const oldest = dirSizeCache.keys().next().value
-    if (oldest !== undefined) dirSizeCache.delete(oldest)
+    if (oldest !== undefined)
+dirSizeCache.delete(oldest)
   }
   dirSizeCache.set(key, entry)
 }
@@ -446,29 +486,35 @@ const dirSizeInFlight = new Map<string, InFlightDirSize>()
  * only when the last waiter leaves.
  */
 function awaitInFlight(entry: InFlightDirSize, signal?: AbortSignal): Promise<DirectorySize | undefined> {
-  if (signal === undefined) return entry.promise
+  if (signal === undefined)
+return entry.promise
   if (signal.aborted) {
     entry.waiters -= 1
-    if (entry.waiters <= 0) entry.controller.abort()
+    if (entry.waiters <= 0)
+entry.controller.abort()
     return Promise.resolve(undefined)
   }
   return new Promise<DirectorySize | undefined>((resolvePromise) => {
     let settled = false
     const onAbort = (): void => {
-      if (settled) return
+      if (settled)
+return
       settled = true
       entry.waiters -= 1
-      if (entry.waiters <= 0) entry.controller.abort()
+      if (entry.waiters <= 0)
+entry.controller.abort()
       resolvePromise(undefined)
     }
     signal.addEventListener('abort', onAbort, { once: true })
     void entry.promise.then((result) => {
-      if (settled) return
+      if (settled)
+return
       settled = true
       signal.removeEventListener('abort', onAbort)
       resolvePromise(result)
     }, () => {
-      if (settled) return
+      if (settled)
+return
       settled = true
       signal.removeEventListener('abort', onAbort)
       resolvePromise(undefined)
@@ -502,7 +548,8 @@ export async function measureDirectory(
   budgetMs = DIR_SIZE_BUDGET_MS,
   signal?: AbortSignal,
 ): Promise<DirectorySize | undefined> {
-  if (signal?.aborted === true) return undefined
+  if (signal?.aborted === true)
+return undefined
   const key = dirSizeCacheKey(root, exclude)
   const cacheable = budgetMs === DIR_SIZE_BUDGET_MS
   if (cacheable) {
@@ -521,7 +568,8 @@ export async function measureDirectory(
       waiters: 1,
       promise: walkDirectoryRoot(root, exclude, gate, budgetMs, true, controller.signal)
         .finally(() => {
-          if (dirSizeInFlight.get(key) === entry) dirSizeInFlight.delete(key)
+          if (dirSizeInFlight.get(key) === entry)
+dirSizeInFlight.delete(key)
         }),
     }
     dirSizeInFlight.set(key, entry)
@@ -549,7 +597,8 @@ async function walkDirectoryRoot(
   }
 
   const walk = async (dirPath: string, depth: number): Promise<WalkResult | undefined> => {
-    if (isAborted()) return { size: 0, approx: true, aborted: true }
+    if (isAborted())
+return { size: 0, approx: true, aborted: true }
     const key = dirSizeCacheKey(dirPath, exclude)
     if (cacheable && depth > 0) {
       const cached = dirSizeCache.get(key)
@@ -563,35 +612,45 @@ async function walkDirectoryRoot(
     let dirents
     try {
       dirents = await runProbe(gate, () => readdir(dirPath, { withFileTypes: true }))
-    } catch {
-      if (depth === 0) return undefined
+    }
+ catch {
+      if (depth === 0)
+return undefined
       return { size: 0, approx: true, aborted: false }
     }
-    if (isAborted()) return { size: 0, approx: true, aborted: true }
-    const prefix = dirPath.endsWith(sep) ? dirPath : `${dirPath}${sep}`
+    if (isAborted())
+return { size: 0, approx: true, aborted: true }
+    const prefix = dirPath.endsWith(sep)
+? dirPath
+: `${dirPath}${sep}`
     const files: string[] = []
     const subdirs: string[] = []
     let dirTotal = 0
     let dirApprox = false
     for (const dirent of dirents) {
-      if (isAborted()) return { size: 0, approx: true, aborted: true }
+      if (isAborted())
+return { size: 0, approx: true, aborted: true }
       if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
         dirApprox = true
         break
       }
       visited += 1
-      if (dirent.isSymbolicLink()) continue
+      if (dirent.isSymbolicLink())
+continue
       const childPath = `${prefix}${dirent.name}`
-      if (exclude !== undefined && exclude(childPath, dirent.name)) continue
+      if (exclude !== undefined && exclude(childPath, dirent.name))
+continue
       if (dirent.isDirectory()) {
         subdirs.push(childPath)
-      } else if (dirent.isFile()) {
+      }
+ else if (dirent.isFile()) {
         files.push(childPath)
       }
     }
     if (files.length > 0) {
       await forEachItem(files, DIR_SIZE_STAT_CONCURRENCY, async (filePath) => {
-        if (isAborted()) return
+        if (isAborted())
+return
         if (Date.now() > deadline) {
           dirApprox = true
           return
@@ -603,14 +662,17 @@ async function walkDirectoryRoot(
         }
         dirTotal += info.size
       })
-      if (isAborted()) return { size: 0, approx: true, aborted: true }
+      if (isAborted())
+return { size: 0, approx: true, aborted: true }
     }
     if (subdirs.length > 0) {
       if (depth + 1 > DIR_SIZE_MAX_DEPTH) {
         dirApprox = true
-      } else {
+      }
+ else {
         for (const subdir of subdirs) {
-          if (isAborted()) return { size: 0, approx: true, aborted: true }
+          if (isAborted())
+return { size: 0, approx: true, aborted: true }
           if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
             dirApprox = true
             break
@@ -620,21 +682,29 @@ async function walkDirectoryRoot(
             dirApprox = true
             continue
           }
-          if (sub.aborted) return { size: 0, approx: true, aborted: true }
+          if (sub.aborted)
+return { size: 0, approx: true, aborted: true }
           dirTotal += sub.size
-          if (sub.approx) dirApprox = true
+          if (sub.approx)
+dirApprox = true
         }
       }
     }
-    if (isAborted()) return { size: 0, approx: true, aborted: true }
+    if (isAborted())
+return { size: 0, approx: true, aborted: true }
     if (cacheable && (depth === 0 || !dirApprox)) {
-      setDirSizeCache(key, { at: Date.now(), size: dirTotal, approx: dirApprox })
+      setDirSizeCache(key, {
+at: Date.now(),
+size: dirTotal,
+approx: dirApprox,
+})
     }
     return { size: dirTotal, approx: dirApprox, aborted: false }
   }
 
   const outcome = await walk(root, 0)
-  if (outcome === undefined || outcome.aborted) return undefined
+  if (outcome === undefined || outcome.aborted)
+return undefined
   return { size: outcome.size, approx: outcome.approx }
 }
 
@@ -650,22 +720,26 @@ export async function measureDirectories(
   exclude?: ExcludeMatcher,
   gate?: ProbeGate,
   signal?: AbortSignal,
-): Promise<{ path: string; size: number; approx?: boolean }[]> {
-  const results = new Array<{ path: string; size: number; approx?: boolean } | undefined>(paths.length)
+): Promise<{ path: string, size: number, approx?: boolean }[]> {
+  const results = new Array<{ path: string, size: number, approx?: boolean } | undefined>(paths.length)
   // Schedule deeper paths before their parents so small children finish fast
   // and populate the cache for their ancestors' bottom-up sums.
   const order = paths.map((path, index) => ({ path, index })).sort((a, b) => b.path.length - a.path.length)
   await forEachItem(order, DIR_SIZE_CONCURRENCY, async ({ path, index }) => {
-    if (signal?.aborted === true) return
+    if (signal?.aborted === true)
+return
     const measured = await measureDirectory(path, exclude, gate, DIR_SIZE_BUDGET_MS, signal)
-    if (measured === undefined) return
+    if (measured === undefined)
+return
     results[index] = {
       path,
       size: measured.size,
-      ...(measured.approx ? { approx: true } : {}),
+      ...(measured.approx
+? { approx: true }
+: {}),
     }
   })
-  return results.filter((entry): entry is { path: string; size: number; approx?: boolean } => entry !== undefined)
+  return results.filter((entry): entry is { path: string, size: number, approx?: boolean } => entry !== undefined)
 }
 
 /** How many compact probes run in flight during one level listing. */
@@ -697,13 +771,16 @@ const COMPACT_PROBE_MAX = 32
 async function probeCompactRows(rows: SidebarFsEntry[], exclude?: ExcludeMatcher, gate?: ProbeGate, concurrency = COMPACT_PROBE_CONCURRENCY): Promise<void> {
   let probed = 0
   await forEachItem(rows, concurrency, async (row) => {
-    if (!row.isDir || row.broken) return
+    if (!row.isDir || row.broken)
+      return
     // The cap counts PROBES, not rows visited: rows the visitor skips (files,
     // broken links) cost nothing, and the increment happens before the await
     // so concurrent workers cannot overshoot it.
-    if (probed >= COMPACT_PROBE_MAX) return
+    if (probed >= COMPACT_PROBE_MAX)
+      return
     probed += 1
-    if (await runProbe(gate, () => hasSingletonChild(row.path, exclude))) row.compact = true
+    if (await runProbe(gate, () => hasSingletonChild(row.path, exclude)))
+      row.compact = true
   })
 }
 
@@ -724,18 +801,24 @@ async function hasSingletonChild(dir: string, exclude?: ExcludeMatcher): Promise
     let only: Dirent | null = null
     for (;;) {
       const entry = await level.read()
-      if (entry === null) break
-      if (entry.name.startsWith('.')) continue
-      if (exclude !== undefined && exclude(`${dir}${sep}${entry.name}`, entry.name)) continue
-      if (only !== null) return false
+      if (entry === null)
+        break
+      if (entry.name.startsWith('.'))
+        continue
+      if (exclude !== undefined && exclude(`${dir}${sep}${entry.name}`, entry.name))
+        continue
+      if (only !== null)
+        return false
       only = entry
     }
     // A dirent's isSymbolicLink() never follows targets — exactly the
     // exclusion we want here (see above).
     return only !== null && !only.isSymbolicLink()
-  } catch {
+  }
+  catch {
     return false
-  } finally {
+  }
+  finally {
     await level?.close().catch(() => undefined)
   }
 }
@@ -743,13 +826,17 @@ async function hasSingletonChild(dir: string, exclude?: ExcludeMatcher): Promise
 /** The root row label of a listing: the last path segment (or the full path at the filesystem root). */
 export function rootLabel(path: string): string {
   const base = basename(path)
-  return base !== '' ? base : path
+  return base !== ''
+    ? base
+    : path
 }
 
 /** Parent of a path, or undefined at the filesystem root (the explorer's "up" target). */
 export function parentOf(path: string): string | undefined {
   const parent = dirname(path)
-  return parent === path ? undefined : parent
+  return parent === path
+    ? undefined
+    : parent
 }
 
 /**
@@ -768,5 +855,7 @@ export function requireAbsolute(path: string): string {
 
 /** Message text of an unknown thrown value. */
 export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return error instanceof Error
+    ? error.message
+    : String(error)
 }

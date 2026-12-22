@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import type { Context, SidebarSessionSummary } from '../../shared/context-types.ts'
 /**
  * Daily Sessions panel (`sidebar.panellist` + `main` slot).
  *
@@ -7,8 +9,7 @@
  * session opens it directly via `uiWorkspace.openSession` (falling back to
  * `sessions.open`).
  */
-import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { Context, SidebarSessionSummary } from '../../shared/context-types.ts'
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { t } from '../locales/index.ts'
 import css from './daily-sessions.module.css'
 
@@ -45,15 +46,20 @@ function formatClock(date: Date): string {
 }
 
 function formatShortDay(date: Date, sameYear: boolean, locale?: string): string {
-  const tag = locale && locale.trim() !== '' ? locale : undefined
+  const tag = locale && locale.trim() !== ''
+? locale
+: undefined
   try {
     return new Intl.DateTimeFormat(tag, sameYear
       ? { day: 'numeric', month: 'short' }
       : { day: 'numeric', month: 'short', year: '2-digit' }).format(date)
-  } catch {
+  }
+ catch {
     const day = String(date.getDate()).padStart(2, '0')
     const month = String(date.getMonth() + 1).padStart(2, '0')
-    return sameYear ? `${day}.${month}` : `${day}.${month}.${String(date.getFullYear()).slice(-2)}`
+    return sameYear
+? `${day}.${month}`
+: `${day}.${month}.${String(date.getFullYear()).slice(-2)}`
   }
 }
 
@@ -74,7 +80,7 @@ export function groupSessionsByDay(
   const refYear = ref.getFullYear()
 
   const eligible = summaries
-    .filter((s) =>
+    .filter(s =>
       s.origin === undefined
       && s.parentId === undefined
       && s.blank !== true
@@ -84,7 +90,7 @@ export function groupSessionsByDay(
     )
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.id.localeCompare(b.id))
 
-  const groups = new Map<string, { label: string; isToday: boolean; items: DailySessionItem[] }>()
+  const groups = new Map<string, { label: string, isToday: boolean, items: DailySessionItem[] }>()
   for (const s of eligible) {
     const ts = s.updatedAt!
     const date = new Date(ts)
@@ -104,14 +110,18 @@ export function groupSessionsByDay(
     const trimmed = s.displayTitle?.trim() ?? ''
     bucket.items.push({
       id: s.id,
-      title: trimmed !== '' ? trimmed : labels.untitled,
+      title: trimmed !== ''
+? trimmed
+: labels.untitled,
       updatedAt: ts,
       timeLabel: formatClock(date),
       running: s.running === true,
     })
   }
 
-  return [...groups.entries()].map(([dayKey, value]) => ({
+  return [
+...groups.entries(),
+].map(([dayKey, value]) => ({
     dayKey,
     label: value.label,
     isToday: value.isToday,
@@ -135,7 +145,8 @@ function openSessionFromPanel(ctx: Context, sessionId: string): void {
   const uiWorkspace = probe.get?.('uiWorkspace') as WorkspaceNavigationFace | undefined
   if (typeof uiWorkspace?.openSession === 'function') {
     uiWorkspace.openSession(sessionId)
-  } else {
+  }
+ else {
     ctx.sessions.open?.(sessionId)
   }
   const betterSidebar = probe.get?.('betterSidebar') as BetterSidebarTabOpener | undefined
@@ -145,14 +156,16 @@ function openSessionFromPanel(ctx: Context, sessionId: string): void {
 function clearIfOpenSession(ctx: Context, removedIds: ReadonlySet<string>): void {
   try {
     const uiWorkspace = (ctx as unknown as { get?: (name: string) => unknown }).get?.('uiWorkspace') as WorkspaceNavigationFace | undefined
-    if (uiWorkspace === undefined || typeof uiWorkspace.clearMain !== 'function') return
+    if (uiWorkspace === undefined || typeof uiWorkspace.clearMain !== 'function')
+return
     const activeId = uiWorkspace.mainReference?.sessionId
     const selectedId = uiWorkspace.selection?.getSnapshot?.()?.sessionId
     if ((typeof activeId === 'string' && removedIds.has(activeId))
       || (typeof selectedId === 'string' && removedIds.has(selectedId))) {
       uiWorkspace.clearMain()
     }
-  } catch {
+  }
+ catch {
     // Best-effort clear after host commit.
   }
 }
@@ -160,7 +173,7 @@ function clearIfOpenSession(ctx: Context, removedIds: ReadonlySet<string>): void
 interface WipeResponsePayload {
   ok?: boolean
   error?: { message?: string }
-  data?: { deleted?: string[]; cleaned?: string[] }
+  data?: { deleted?: string[], cleaned?: string[] }
 }
 
 async function wipeSessionById(sessionId: string): Promise<string[]> {
@@ -168,12 +181,19 @@ async function wipeSessionById(sessionId: string): Promise<string[]> {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'delete', sessionId, confirm: true, force: true, stopActivity: true }),
+    body: JSON.stringify({
+action: 'delete',
+sessionId,
+confirm: true,
+force: true,
+stopActivity: true,
+}),
   })
   let payload: WipeResponsePayload | null = null
   try {
     payload = await response.json() as WipeResponsePayload
-  } catch {
+  }
+ catch {
     // Non-JSON response falls through to the HTTP status error below.
   }
   if (!response.ok || payload?.ok !== true) {
@@ -181,13 +201,17 @@ async function wipeSessionById(sessionId: string): Promise<string[]> {
   }
   return [
     sessionId,
-    ...(Array.isArray(payload.data?.deleted) ? payload.data.deleted : []),
-    ...(Array.isArray(payload.data?.cleaned) ? payload.data.cleaned : []),
+    ...(Array.isArray(payload.data?.deleted)
+? payload.data.deleted
+: []),
+    ...(Array.isArray(payload.data?.cleaned)
+? payload.data.cleaned
+: []),
   ]
 }
 
 /** Daily Sessions sidebar tab view with multi-select and day-group permanent delete. */
-export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; activeSessionId?: string }): ReactNode {
+export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context, activeSessionId?: string }): ReactNode {
   const subscribeList = useCallback((listener: () => void) => ctx.sessions.list.subscribe(listener), [ctx])
   const getList = useCallback(() => ctx.sessions.list.getSnapshot(), [ctx])
   const listSnapshot = useSyncExternalStore(subscribeList, getList, getList)
@@ -201,7 +225,7 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [confirming, setConfirming] = useState(false)
-  const [deleting, setDeleting] = useState<{ done: number; total: number } | null>(null)
+  const [deleting, setDeleting] = useState<{ done: number, total: number } | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const groups = useMemo(() => {
@@ -212,27 +236,29 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
       untitled: t('dailySessionsUntitled'),
     })
     const q = query.trim().toLowerCase()
-    if (q === '') return allGroups
+    if (q === '')
+return allGroups
     return allGroups
-      .map((g) => ({
+      .map(g => ({
         ...g,
-        items: g.items.filter((item) => item.title.toLowerCase().includes(q)),
+        items: g.items.filter(item => item.title.toLowerCase().includes(q)),
       }))
-      .filter((g) => g.items.length > 0)
+      .filter(g => g.items.length > 0)
   }, [listSnapshot, activeLocale, query])
 
-  const allVisibleIds = useMemo(() => groups.flatMap((g) => g.items.map((item) => item.id)), [groups])
+  const allVisibleIds = useMemo(() => groups.flatMap(g => g.items.map(item => item.id)), [groups])
   const totalCount = allVisibleIds.length
-  const allVisibleSelected = totalCount > 0 && allVisibleIds.every((id) => selected.has(id))
+  const allVisibleSelected = totalCount > 0 && allVisibleIds.every(id => selected.has(id))
   const searching = query.trim() !== ''
   const busy = deleting !== null
 
   const toggleGroup = (dayKey: string, currentlyOpen: boolean): void => {
-    setToggled((prev) => ({ ...prev, [dayKey]: !currentlyOpen }))
+    setToggled(prev => ({ ...prev, [dayKey]: !currentlyOpen }))
   }
 
   const exitSelect = (): void => {
-    if (busy) return
+    if (busy)
+return
     setSelecting(false)
     setSelected(new Set())
     setConfirming(false)
@@ -240,37 +266,43 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
   }
 
   const toggleAllVisible = (): void => {
-    if (busy || totalCount === 0) return
+    if (busy || totalCount === 0)
+return
     setConfirming(false)
     setDeleteError(null)
     if (allVisibleSelected) {
       setSelected(new Set())
-    } else {
+    }
+ else {
       setSelected(new Set(allVisibleIds))
     }
   }
 
   const toggleOne = (id: string): void => {
-    if (busy) return
+    if (busy)
+return
     setConfirming(false)
     setDeleteError(null)
     setSelected((prev) => {
       const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
+      if (next.has(id))
+next.delete(id)
       else next.add(id)
       return next
     })
   }
 
   const toggleDayGroup = (group: DailySessionGroup): void => {
-    if (busy) return
+    if (busy)
+return
     setConfirming(false)
     setDeleteError(null)
     setSelected((prev) => {
       const next = new Set(prev)
-      const allSelected = group.items.every((item) => next.has(item.id))
+      const allSelected = group.items.every(item => next.has(item.id))
       for (const item of group.items) {
-        if (allSelected) next.delete(item.id)
+        if (allSelected)
+next.delete(item.id)
         else next.add(item.id)
       }
       return next
@@ -279,7 +311,8 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
 
   const runBatchDelete = async (): Promise<void> => {
     const ids = [...selected]
-    if (busy || ids.length === 0) return
+    if (busy || ids.length === 0)
+return
     setDeleting({ done: 0, total: ids.length })
     setDeleteError(null)
     const removed = new Set<string>()
@@ -290,8 +323,11 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
         const wiped = await wipeSessionById(id)
         for (const wid of wiped) removed.add(wid)
         done += 1
-      } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error)
+      }
+ catch (error) {
+        lastError = error instanceof Error
+? error.message
+: String(error)
       }
       setDeleting({ done, total: ids.length })
     }
@@ -299,7 +335,8 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
       clearIfOpenSession(ctx, removed)
       try {
         (ctx.sessions as { refresh?: () => void }).refresh?.()
-      } catch {
+      }
+ catch {
         // Best-effort list refresh.
       }
     }
@@ -308,8 +345,9 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
     if (lastError === null) {
       setSelecting(false)
       setSelected(new Set())
-    } else {
-      setSelected((prev) => new Set([...prev].filter((id) => !removed.has(id))))
+    }
+ else {
+      setSelected(prev => new Set([...prev].filter(id => !removed.has(id))))
       setDeleteError(lastError)
     }
   }
@@ -337,11 +375,14 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
                 className={css.selectBtn}
                 disabled={busy}
                 onClick={() => {
-                  if (selecting) exitSelect()
+                  if (selecting)
+exitSelect()
                   else setSelecting(true)
                 }}
               >
-                {selecting ? t('dailySessionsCancel') : t('dailySessionsSelect')}
+                {selecting
+? t('dailySessionsCancel')
+: t('dailySessionsSelect')}
               </button>
             )}
           </div>
@@ -360,8 +401,10 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
         {groups.length === 0
           ? <div className={css.empty}>{t('dailySessionsEmpty')}</div>
           : groups.map((group) => {
-              const isOpen = searching ? true : (toggled[group.dayKey] ?? group.isToday)
-              const allInGroupSelected = group.items.length > 0 && group.items.every((item) => selected.has(item.id))
+              const isOpen = searching
+? true
+: (toggled[group.dayKey] ?? group.isToday)
+              const allInGroupSelected = group.items.length > 0 && group.items.every(item => selected.has(item.id))
               return (
                 <section key={group.dayKey} className={css.group}>
                   <div className={selecting ? css.groupHeaderRow : undefined}>
@@ -401,7 +444,8 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
                             data-active={isActive ? 'true' : undefined}
                             disabled={busy}
                             onClick={() => {
-                              if (selecting) toggleOne(item.id)
+                              if (selecting)
+toggleOne(item.id)
                               else openSessionFromPanel(ctx, item.id)
                             }}
                           >
@@ -448,8 +492,12 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
                         {t('dailySessionsCancel')}
                       </button>
                       <button type="button" className={css.dangerBtn} disabled={busy} onClick={() => { void runBatchDelete() }}>
-                        {t('dailySessionsDelete')} ({selected.size})
-                      </button>
+                        {t('dailySessionsDelete')}
+{' '}
+(
+{selected.size}
+)
+</button>
                     </>
                   )
                 : (
@@ -459,8 +507,12 @@ export function DailySessionsPanel({ ctx, activeSessionId }: { ctx: Context; act
                       disabled={busy || selected.size === 0}
                       onClick={() => { setConfirming(true) }}
                     >
-                      {t('dailySessionsDelete')} ({selected.size})
-                    </button>
+                      {t('dailySessionsDelete')}
+{' '}
+(
+{selected.size}
+)
+</button>
                   )}
             </div>
           </div>

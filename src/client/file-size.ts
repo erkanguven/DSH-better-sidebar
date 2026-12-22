@@ -24,16 +24,22 @@ const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const
  * @returns the short label (`"999 B"`, `"1.5 KB"`, `"512 KB"`, `"1.2 GB"`).
  */
 export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1000) return `${Math.round(bytes)} B`
+  if (!Number.isFinite(bytes) || bytes <= 0)
+return '0 B'
+  if (bytes < 1000)
+return `${Math.round(bytes)} B`
   let value = bytes
   let unit = 0
   while (value >= 1024 && unit < UNITS.length - 1) {
     value /= 1024
     unit += 1
   }
-  const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value)
-  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+  const rounded = value < 10
+? Math.round(value * 10) / 10
+: Math.round(value)
+  const text = Number.isInteger(rounded)
+? String(rounded)
+: rounded.toFixed(1)
   return `${text} ${UNITS[unit]}`
 }
 
@@ -47,8 +53,11 @@ export function formatFileSize(bytes: number): string {
  * @returns the cell label, or undefined when there is no size to show.
  */
 export function sizeLabel(size: number | undefined, approx: boolean | undefined): string | undefined {
-  if (size === undefined) return undefined
-  return approx === true ? `≥${formatFileSize(size)}` : formatFileSize(size)
+  if (size === undefined)
+return undefined
+  return approx === true
+? `≥${formatFileSize(size)}`
+: formatFileSize(size)
 }
 
 /**
@@ -59,7 +68,8 @@ export function sizeLabel(size: number | undefined, approx: boolean | undefined)
  * @returns the grouped count plus the unit word.
  */
 export function exactFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 bytes'
+  if (!Number.isFinite(bytes) || bytes < 0)
+return '0 bytes'
   const grouped = Math.round(bytes).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
   return `${grouped} bytes`
 }

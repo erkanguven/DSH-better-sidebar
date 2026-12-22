@@ -1,9 +1,9 @@
+import type { Context } from '../../src/shared/context-types.ts'
 /**
  * Smart compact date formatting and slot registration for mobile session rows.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { formatSessionRowDate, registerSessionRowDate } from '../../src/client/shell/SessionRowDate.tsx'
-import type { Context } from '../../src/shared/context-types.ts'
 
 describe('formatSessionRowDate', () => {
   const now = new Date(2026, 11, 19, 20, 44, 0).getTime()
@@ -37,8 +37,16 @@ describe('registerSessionRowDate', () => {
     const inject = vi.fn((_key: string, cb: () => () => void) => cb())
     const ctx = {
       slots: { inject, register },
-      sessions: { list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} } },
-      locale: { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
+      sessions: {
+list: {
+getSnapshot: () => ({ byId: {} }),
+subscribe: () => () => {},
+},
+},
+      locale: {
+getSnapshot: () => ({ active: 'en' }),
+subscribe: () => () => {},
+},
     } as unknown as Context
 
     registerSessionRowDate(ctx)

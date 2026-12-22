@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { exactFileSize, formatFileSize, sizeLabel } from '../src/client/file-size.ts'
 import { compileExcludePatterns } from '../src/host/fs/exclude-patterns.ts'
 import {
   createProbeGate,
@@ -10,7 +11,6 @@ import {
   measureDirectories,
   measureDirectory,
 } from '../src/host/fs/fs-tree.ts'
-import { exactFileSize, formatFileSize, sizeLabel } from '../src/client/file-size.ts'
 
 describe('formatFileSize / sizeLabel / exactFileSize', () => {
   it('keeps small files as exact byte counts', () => {

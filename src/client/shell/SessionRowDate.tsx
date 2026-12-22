@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import type { Context } from '../../shared/context-types.ts'
 /**
  * Compact smart date label for left-sidebar session rows on touch devices.
  *
@@ -6,15 +8,16 @@
  * short day+month (e.g. `18 Ara` / `Dec 18`) for earlier days in the same
  * year, and day+month+2-digit year for older years.
  */
-import { createElement, useCallback, useSyncExternalStore, type ReactNode } from 'react'
-import type { Context } from '../../shared/context-types.ts'
+import { createElement, useCallback, useSyncExternalStore } from 'react'
 import css from './session-row-date.module.css'
 
 /** Format a session `updatedAt` epoch-ms timestamp into a compact smart label. */
 export function formatSessionRowDate(updatedAt: number, now: number = Date.now(), locale?: string): string {
-  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return ''
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0)
+return ''
   const date = new Date(updatedAt)
-  if (Number.isNaN(date.getTime())) return ''
+  if (Number.isNaN(date.getTime()))
+return ''
   const ref = new Date(now)
   const sameYear = date.getFullYear() === ref.getFullYear()
   const sameDay = sameYear && date.getMonth() === ref.getMonth() && date.getDate() === ref.getDate()
@@ -23,15 +26,20 @@ export function formatSessionRowDate(updatedAt: number, now: number = Date.now()
     const minutes = String(date.getMinutes()).padStart(2, '0')
     return `${hours}:${minutes}`
   }
-  const tag = locale && locale.trim() !== '' ? locale : undefined
+  const tag = locale && locale.trim() !== ''
+? locale
+: undefined
   try {
     return new Intl.DateTimeFormat(tag, sameYear
       ? { day: 'numeric', month: 'short' }
       : { day: 'numeric', month: 'short', year: '2-digit' }).format(date)
-  } catch {
+  }
+ catch {
     const day = String(date.getDate()).padStart(2, '0')
     const month = String(date.getMonth() + 1).padStart(2, '0')
-    return sameYear ? `${day}.${month}` : `${day}.${month}.${String(date.getFullYear()).slice(-2)}`
+    return sameYear
+? `${day}.${month}`
+: `${day}.${month}.${String(date.getFullYear()).slice(-2)}`
   }
 }
 
@@ -50,9 +58,11 @@ function SessionRowDate({ sessionId, sessions, locale }: SessionRowDateProps): R
   const getActiveLocale = useCallback(() => locale.getSnapshot().active, [locale])
   const activeLocale = useSyncExternalStore(subscribeLocale, getActiveLocale, getActiveLocale)
 
-  if (updatedAt === undefined) return null
+  if (updatedAt === undefined)
+return null
   const label = formatSessionRowDate(updatedAt, Date.now(), activeLocale)
-  if (label === '') return null
+  if (label === '')
+return null
   return (
     <span className={css.date} data-session-row-date="">
       {label}

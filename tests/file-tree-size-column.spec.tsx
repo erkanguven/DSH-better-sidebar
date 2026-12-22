@@ -1,9 +1,11 @@
+import type { Root } from 'react-dom/client'
+import type { FsLevel } from '../src/client/shell/api.ts'
 // @vitest-environment jsdom
-import { createRoot, type Root } from 'react-dom/client'
+import { createRoot } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, type FsLevel } from '../src/client/shell/api.ts'
-import { FileTree } from '../src/client/explorer/FileTree.tsx'
+import { FileTree } from '../src/client/explorer/file-tree.tsx'
+import { api } from '../src/client/shell/api.ts'
 import { setupReactAct } from './test-utils.ts'
 
 setupReactAct()
@@ -38,7 +40,7 @@ async function flush(): Promise<void> {
   }
 }
 
-describe('FileTree size column', () => {
+describe('fileTree size column', () => {
   let host: HTMLDivElement
   let root: Root
 
@@ -60,11 +62,22 @@ describe('FileTree size column', () => {
 
   it('asks for sizes only when showFileSize is enabled', async () => {
     const treesSpy = vi.spyOn(api, 'fsTrees').mockResolvedValue({
-      levels: [{
+      levels: [
+{
         path: ROOT,
         truncated: false,
-        entries: [{ name: 'a.ts', path: `${ROOT}/a.ts`, isDir: false, hidden: false, isSymlink: false, broken: false }],
-      }],
+        entries: [
+{
+name: 'a.ts',
+path: `${ROOT}/a.ts`,
+isDir: false,
+hidden: false,
+isSymlink: false,
+broken: false,
+},
+],
+      },
+],
     })
     const sizesSpy = vi.spyOn(api, 'fsSizes').mockResolvedValue({ sizes: [] })
 
@@ -84,16 +97,47 @@ describe('FileTree size column', () => {
 
   it('renders file sizes, folder recursive sums, root size, approx marker, and tooltip', async () => {
     vi.spyOn(api, 'fsTrees').mockResolvedValue({
-      levels: [{
+      levels: [
+{
         path: ROOT,
         truncated: false,
         entries: [
-          { name: 'src', path: `${ROOT}/src`, isDir: true, hidden: false, isSymlink: false, broken: false },
-          { name: 'node_modules', path: `${ROOT}/node_modules`, isDir: true, hidden: false, isSymlink: false, broken: false },
-          { name: 'README.md', path: `${ROOT}/README.md`, isDir: false, hidden: false, isSymlink: false, broken: false, size: 1536 },
-          { name: 'broken', path: `${ROOT}/broken`, isDir: false, hidden: false, isSymlink: true, broken: true },
+          {
+name: 'src',
+path: `${ROOT}/src`,
+isDir: true,
+hidden: false,
+isSymlink: false,
+broken: false,
+},
+          {
+name: 'node_modules',
+path: `${ROOT}/node_modules`,
+isDir: true,
+hidden: false,
+isSymlink: false,
+broken: false,
+},
+          {
+name: 'README.md',
+path: `${ROOT}/README.md`,
+isDir: false,
+hidden: false,
+isSymlink: false,
+broken: false,
+size: 1536,
+},
+          {
+name: 'broken',
+path: `${ROOT}/broken`,
+isDir: false,
+hidden: false,
+isSymlink: true,
+broken: true,
+},
         ],
-      }],
+      },
+],
     })
     vi.spyOn(api, 'fsSizes').mockResolvedValue({
       sizes: [
@@ -124,14 +168,29 @@ describe('FileTree size column', () => {
         path: ROOT,
         truncated: false,
         entries: [
-          { name: 'a', path: `${ROOT}/a`, isDir: true, hidden: false, isSymlink: false, broken: false, compact: true },
+          {
+name: 'a',
+path: `${ROOT}/a`,
+isDir: true,
+hidden: false,
+isSymlink: false,
+broken: false,
+compact: true,
+},
         ],
       },
       [`${ROOT}/a`]: {
         path: `${ROOT}/a`,
         truncated: false,
         entries: [
-          { name: 'b', path: `${ROOT}/a/b`, isDir: true, hidden: false, isSymlink: false, broken: false },
+          {
+name: 'b',
+path: `${ROOT}/a/b`,
+isDir: true,
+hidden: false,
+isSymlink: false,
+broken: false,
+},
         ],
       },
     }
@@ -139,7 +198,12 @@ describe('FileTree size column', () => {
       levels: paths.map(p => levelsByPath[p] ?? { path: p, truncated: false, entries: [] }),
     }))
     const sizesSpy = vi.spyOn(api, 'fsSizes').mockImplementation(async (_scope, paths) => ({
-      sizes: paths.map(p => ({ path: p, size: p === `${ROOT}/a/b` ? 2048 : 4096 })),
+      sizes: paths.map(p => ({
+path: p,
+size: p === `${ROOT}/a/b`
+? 2048
+: 4096,
+})),
     }))
 
     act(() => { root.render(<FileTree {...baseProps({ showFileSize: true })} />) })
@@ -152,21 +216,43 @@ describe('FileTree size column', () => {
 
   it('aborts in-flight fsSizes and re-fetches when refreshTick increments', async () => {
     vi.spyOn(api, 'fsTrees').mockResolvedValue({
-      levels: [{
+      levels: [
+{
         path: ROOT,
         truncated: false,
-        entries: [{ name: 'src', path: `${ROOT}/src`, isDir: true, hidden: false, isSymlink: false, broken: false }],
-      }],
+        entries: [
+{
+name: 'src',
+path: `${ROOT}/src`,
+isDir: true,
+hidden: false,
+isSymlink: false,
+broken: false,
+},
+],
+      },
+],
     })
     const signals: AbortSignal[] = []
     let callCount = 0
     vi.spyOn(api, 'fsSizes').mockImplementation(async (_scope, _paths, _exclude, signal) => {
-      if (signal !== undefined) signals.push(signal)
+      if (signal !== undefined)
+signals.push(signal)
       callCount += 1
       return {
         sizes: [
-          { path: ROOT, size: callCount === 1 ? 1024 : 8192 },
-          { path: `${ROOT}/src`, size: callCount === 1 ? 512 : 4096 },
+          {
+path: ROOT,
+size: callCount === 1
+? 1024
+: 8192,
+},
+          {
+path: `${ROOT}/src`,
+size: callCount === 1
+? 512
+: 4096,
+},
         ],
       }
     })
