@@ -30,14 +30,12 @@ import { OpenWithSettings } from '../explorer/open-with-settings.tsx'
 import { openSidebarFile } from '../explorer/sidebar-file.ts'
 import { t } from '../locales/index.ts'
 import { SIDECHAT_NATIVE_KIND } from '../native/tab-kinds.ts'
-import { DailySessionsPanel } from '../shell/DailySessionsPanel.tsx'
 import { SideChatHome } from '../sidechat/side-chat-home.tsx'
 import { SubagentView } from '../tasks/subagent-view.tsx'
 import { closeBottomTerminal, INSTANCE_FIELD, webTerminals } from '../terminal/terminal-client.ts'
 import { LazyTerminalBottom } from '../terminal/terminal-lazy.tsx'
 import {
   changesTabIcon,
-  dailySessionsTabIcon,
   filesTabIcon,
   sidechatTabIcon,
   tasksTabIcon,
@@ -283,15 +281,6 @@ export function builtinTabs(ctx: Context, AgentCardBadges?: AgentCardBadgeCompon
       // when it is missing. It keeps the host's one-page identity per session
       // instead of minting an occurrence per thread.
       component: ({ ctx, scope }) => <SideChatHome ctx={ctx} sessionId={scope.sessionId} />,
-    },
-    {
-      id: 'daily-sessions',
-      title: () => t('dailySessionsNav'),
-      description: () => t('dailySessionsTitle'),
-      icon: dailySessionsTabIcon,
-      order: 25,
-      single: true,
-      component: ({ ctx, scope }) => <DailySessionsPanel ctx={ctx} activeSessionId={scope.sessionId} />,
     },
     {
       // The bottom workbench's terminal (#774). NOT the host's right-Sidebar

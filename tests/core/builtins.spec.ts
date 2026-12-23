@@ -55,7 +55,6 @@ describe('built-in tab registrations', () => {
         'clues',
         'subagent',
         'terminal',
-        'daily-sessions',
       ])
     const saved = [
       'editor',
@@ -64,7 +63,6 @@ describe('built-in tab registrations', () => {
       'clues',
       'subagent',
       'sidechat',
-      'daily-sessions',
     ]
     expect(orderGuideEntries(entries, saved).map(entry => entry.key)).toEqual(saved)
   })
@@ -79,14 +77,13 @@ describe('built-in tab registrations', () => {
     expect(zh.sideChat).toBe('侧边对话')
   })
 
-  it('registers the 8 built-in tabs (the host owns the right-sidebar terminal and browser)', () => {
+  it('registers the 7 built-in tabs (the host owns the right-sidebar terminal and browser)', () => {
     const { service } = setup()
     // S9 adds the clue collection page: the pack library and the multi-source
     // browser are one visible, single-instance native tab type.
     expect(service.getTabs().map(t => t.id).sort()).toEqual(
       [
         'clues',
-        'daily-sessions',
         'diff',
         'editor',
         'git',

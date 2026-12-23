@@ -65,12 +65,3 @@ export const cluesTabIcon: TabIcon = size => themed(css.clues, <svg width={size}
     <path d="M12 6v6l2-1.5 2 1.5V6M8 14h3M8 16h5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
 </svg>,
 )
-
-/** Daily sessions: calendar glyph grouped by day. */
-export const dailySessionsTabIcon: TabIcon = size => themed(css.daily,
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <rect x="2" y="3" width="12" height="11" rx="1.75" />
-    <path d="M5 1.75v2.25M11 1.75v2.25M2 6.5h12" />
-    <path d="M5 9.5h2M9 9.5h2M5 11.75h2" />
-  </svg>,
-)

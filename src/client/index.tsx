@@ -50,7 +50,6 @@ import { registerImeGuard } from './shell/ime-guard.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './shell/link-intercept.ts'
 import { awaitBootDecision } from './shell/prefs.ts'
 import { RenderBoundary } from './shell/render-boundary.tsx'
-import { registerSessionRowDate } from './shell/SessionRowDate.tsx'
 import css from './shell/shell.module.css'
 import { SideCardSection } from './shell/side-card-section.tsx'
 import { Sidebar } from './shell/sidebar.tsx'
@@ -755,7 +754,6 @@ export function apply(ctx: Context): void {
         hostTabs: nativeHostTabs.catalog,
       }),
     }, SideCardSection))
-    registerSessionRowDate(ctx)
   }
   catch (error) {
     fail('load', error)
