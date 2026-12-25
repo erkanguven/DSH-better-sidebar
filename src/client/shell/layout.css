@@ -43,7 +43,7 @@
    closed; when the workbench opens, --dsh-sidebar-height wins via max(). */
 @media (pointer: coarse) {
   #root [data-dsh-center-col] {
-    margin-bottom: max(var(--dsh-sidebar-height, 0px), calc(env(safe-area-inset-bottom, 0px) + 12px));
+    margin-bottom: max(var(--dsh-sidebar-height, 0px), calc(env(safe-area-inset-bottom, 0px) + 24px));
   }
 }
 
