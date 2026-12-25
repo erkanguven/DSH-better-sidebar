@@ -85,7 +85,6 @@
     "typecheck": "tsc --noEmit",
     "bundle": "node scripts/build-mermaid-frame-asset.mjs && tsdown",
     "watch": "node scripts/build-mermaid-frame-asset.mjs && tsdown --watch",
-    "prepare": "node scripts/build-mermaid-frame-asset.mjs && tsdown",
     "test": "vitest run",
     "test:fast": "vitest related",
     "test:windows": "vitest run --maxWorkers=1",
