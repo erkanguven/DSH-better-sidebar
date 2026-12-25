@@ -84,6 +84,27 @@ function isRightPanelCollapsedInDom(doc: Document): boolean {
 }
 
 /**
+ * 收集属于当前会话的候选全屏面板（包含当前隐藏的元素）。
+ *
+ * 候选集合绑定到 DOM 存在与会话归属，而不是可见性：隐藏时继续留着观察者，
+ * 同一面板仅通过 `style` / `class` / `hidden` 重新显示时才能自动恢复全屏标记，
+ * 且不会在 `ResizeObserver` 首次通知时反复拆装观察者。
+ */
+function fullscreenCandidates(doc: Document, ownerSessionId?: string): Element[] {
+  const candidates: Element[] = []
+  for (const panel of doc.querySelectorAll(FULLSCREEN_SELECTOR)) {
+    const sessionId = panel.getAttribute(HOST_SESSION_ATTR)
+    if (ownerSessionId !== undefined && sessionId && sessionId !== ownerSessionId)
+      continue
+    candidates.push(panel)
+  }
+  return candidates
+}
+
+/** 活跃观察者的外部同步回调：会话切换调用 `syncRightPanelFullscreen` 时顺带对齐监听集合。 */
+const externalSyncHooks = new Set<(ownerSessionId?: string) => void>()
+
+/**
  * 读一次宿主面板的全屏态并同步到 `<body>`。`<body>` 缺席（SSR、极端环境）
  * 时什么都不做。
  * @returns 当前是否全屏。
@@ -95,25 +116,22 @@ export function syncRightPanelFullscreen(ownerSessionId?: string): boolean {
   if (body === null)
     return false
   const fullscreen = !isRightPanelCollapsedInDom(document)
-    && Array.from(document.querySelectorAll(FULLSCREEN_SELECTOR)).some((panel) => {
-      const sessionId = panel.getAttribute(HOST_SESSION_ATTR)
-      if (ownerSessionId !== undefined && sessionId && sessionId !== ownerSessionId)
-        return false
-      return isElementVisible(panel)
-    })
+    && fullscreenCandidates(document, ownerSessionId).some(isElementVisible)
   // 只有答案**变了**才动 DOM：这个标签每写一次都是一次 body 属性变更，而 body
   // 的属性变更会让 `.bottomPanel` 那一族后代失效 —— 正是本模块要省掉的开销。
-  if (fullscreen === body.hasAttribute(FULLSCREEN_BODY_ATTR))
-    return fullscreen
-  if (fullscreen)
-    body.setAttribute(FULLSCREEN_BODY_ATTR, '')
-  else body.removeAttribute(FULLSCREEN_BODY_ATTR)
+  if (fullscreen !== body.hasAttribute(FULLSCREEN_BODY_ATTR)) {
+    if (fullscreen)
+      body.setAttribute(FULLSCREEN_BODY_ATTR, '')
+    else body.removeAttribute(FULLSCREEN_BODY_ATTR)
+  }
+  for (const hook of externalSyncHooks)
+    hook(ownerSessionId)
   return fullscreen
 }
 
 /**
  * 开始把宿主的全屏态镜像到 `<body>`：立刻读一次，此后只在该属性变化、
- * 宿主右侧栏开合或活跃全屏面板自身显隐/卸载时重读（稳态零流式监听开销）。
+ * 宿主右侧栏开合或候选全屏面板显隐/卸载时重读（稳态零流式监听开销）。
  * @returns 拆掉观察者并抹掉自己写的标签（侧栏卸载 / 插件停用时调用）。
  */
 export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string | undefined): () => void {
@@ -122,15 +140,27 @@ export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string
     : document
   if (doc === undefined)
     return () => {}
+
+  const watchedPanels = new Set<Element>()
+  const watchedParents = new Set<Element>()
   let panelWatcher: MutationObserver | undefined
-  let panelResize: ResizeObserver | undefined
   let clickFrame: number | undefined
+  let reconciling = false
+
+  // 单个 ResizeObserver 贯穿整个生命周期：只对新增面板 observe、移除面板 unobserve，
+  // 避免在回调里反复新建/重绑导致初始尺寸通知无限循环。
+  const panelResize = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(() => { sync() })
+    : undefined
+
   const clearPanelWatchers = (): void => {
     panelWatcher?.disconnect()
     panelWatcher = undefined
     panelResize?.disconnect()
-    panelResize = undefined
+    watchedPanels.clear()
+    watchedParents.clear()
   }
+
   const clear = (): void => {
     clearPanelWatchers()
     if (clickFrame !== undefined && typeof cancelAnimationFrame === 'function') {
@@ -139,56 +169,121 @@ export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string
     }
     doc.body?.removeAttribute(FULLSCREEN_BODY_ATTR)
   }
-  const watchActivePanels = (ownerSessionId?: string): void => {
-    clearPanelWatchers()
-    if (typeof MutationObserver === 'undefined')
+
+  const reconcileCandidates = (ownerSessionId?: string): void => {
+    if (typeof MutationObserver === 'undefined' && panelResize === undefined)
       return
-    const activePanels = Array.from(doc.querySelectorAll(FULLSCREEN_SELECTOR)).filter((panel) => {
-      const sessionId = panel.getAttribute(HOST_SESSION_ATTR)
-      if (ownerSessionId !== undefined && sessionId && sessionId !== ownerSessionId)
-        return false
-      return isElementVisible(panel)
-    })
-    if (activePanels.length === 0)
+    const nextPanels = new Set(fullscreenCandidates(doc, ownerSessionId))
+    const nextParents = new Set<Element>()
+    for (const panel of nextPanels) {
+      if (panel.parentElement !== null)
+        nextParents.add(panel.parentElement)
+    }
+
+    let panelsChanged = nextPanels.size !== watchedPanels.size
+    if (!panelsChanged) {
+      for (const panel of nextPanels) {
+        if (!watchedPanels.has(panel)) {
+          panelsChanged = true
+          break
+        }
+      }
+    }
+    let parentsChanged = nextParents.size !== watchedParents.size
+    if (!parentsChanged) {
+      for (const parent of nextParents) {
+        if (!watchedParents.has(parent)) {
+          parentsChanged = true
+          break
+        }
+      }
+    }
+    if (!panelsChanged && !parentsChanged)
       return
-    panelWatcher = new MutationObserver(sync)
-    if (typeof ResizeObserver !== 'undefined')
-      panelResize = new ResizeObserver(sync)
-    for (const panel of activePanels) {
+
+    if (panelResize !== undefined) {
+      for (const panel of watchedPanels) {
+        if (!nextPanels.has(panel))
+          panelResize.unobserve(panel)
+      }
+      for (const panel of nextPanels) {
+        if (!watchedPanels.has(panel))
+          panelResize.observe(panel)
+      }
+    }
+
+    watchedPanels.clear()
+    for (const panel of nextPanels)
+      watchedPanels.add(panel)
+    watchedParents.clear()
+    for (const parent of nextParents)
+      watchedParents.add(parent)
+
+    panelWatcher?.disconnect()
+    panelWatcher = undefined
+    if (typeof MutationObserver === 'undefined' || watchedPanels.size === 0)
+      return
+
+    panelWatcher = new MutationObserver(() => { sync() })
+    for (const panel of watchedPanels) {
       panelWatcher.observe(panel, {
         attributes: true,
         attributeFilter: [
-'style',
-'class',
-'hidden',
-'aria-hidden',
-],
+          'style',
+          'class',
+          'hidden',
+          'aria-hidden',
+        ],
       })
-      if (panel.parentElement !== null) {
-        panelWatcher.observe(panel.parentElement, { childList: true })
-      }
-      panelResize?.observe(panel)
+    }
+    for (const parent of watchedParents) {
+      panelWatcher.observe(parent, { childList: true })
     }
   }
+
+  const onExternalSync = (ownerSessionId?: string): void => {
+    if (reconciling)
+      return
+    reconciling = true
+    try {
+      reconcileCandidates(ownerSessionId ?? getOwnerSessionId?.())
+    }
+    finally {
+      reconciling = false
+    }
+  }
+
   function sync(): void {
     const ownerSessionId = getOwnerSessionId?.()
-    const fullscreen = syncRightPanelFullscreen(ownerSessionId)
-    if (fullscreen)
-      watchActivePanels(ownerSessionId)
-    else
-      clearPanelWatchers()
+    reconciling = true
+    try {
+      syncRightPanelFullscreen(ownerSessionId)
+      reconcileCandidates(ownerSessionId)
+    }
+    finally {
+      reconciling = false
+    }
   }
+
+  externalSyncHooks.add(onExternalSync)
   sync()
+
   // 没有 MutationObserver 的环境（老引擎、部分测试运行时）退化成「装一次」：
   // 标签仍是权威值，只是不会跟着宿主翻。
-  if (typeof MutationObserver === 'undefined')
-    return clear
-  const watcher = new MutationObserver(sync)
+  if (typeof MutationObserver === 'undefined') {
+    return () => {
+      externalSyncHooks.delete(onExternalSync)
+      clear()
+    }
+  }
+
+  const watcher = new MutationObserver(() => { sync() })
   watcher.observe(doc.documentElement, {
     attributes: true,
     subtree: true,
     attributeFilter: [HOST_PANEL_ATTR, HOST_SESSION_ATTR],
   })
+
   const onDocumentClick = (event: MouseEvent): void => {
     const target = event.target instanceof Element
       ? event.target
@@ -210,7 +305,9 @@ export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string
   const view = doc.defaultView
   doc.addEventListener('click', onDocumentClick, true)
   view?.addEventListener('resize', sync)
+
   return () => {
+    externalSyncHooks.delete(onExternalSync)
     watcher.disconnect()
     doc.removeEventListener('click', onDocumentClick, true)
     view?.removeEventListener('resize', sync)

@@ -127,26 +127,74 @@ describe('right-panel fullscreen mirror', () => {
     expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
   })
 
-  it('clears the flag when a mobile fullscreen panel hides or unmounts', async () => {
+  it('restores fullscreen when the same panel becomes visible again and clears on unmount', async () => {
     const panel = mountPanel('fullscreen')
-    install()
-    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(true)
-
-    panel.style.display = 'none'
-    await flush()
-    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
-
-    panel.style.display = ''
-    panel.setAttribute(PANEL_ATTR, 'fullscreen')
-    syncRightPanelFullscreen()
-    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(true)
-
-    // Re-install so the active-panel watcher binds to the visible panel, then unmount it.
     const dispose = install()
-    panel.remove()
-    await flush()
-    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
-    dispose()
+    const isFullscreen = (): boolean => document.body.hasAttribute(FULLSCREEN_BODY_ATTR)
+
+    try {
+      expect(isFullscreen()).toBe(true)
+
+      panel.style.display = 'none'
+      await flush()
+      expect(isFullscreen()).toBe(false)
+
+      panel.style.display = ''
+      await flush()
+      expect(isFullscreen()).toBe(true)
+
+      panel.remove()
+      await flush()
+      expect(isFullscreen()).toBe(false)
+    }
+    finally {
+      dispose()
+      panel.remove()
+    }
+  })
+
+  it('reuses one ResizeObserver across repeated resize notifications on the same panel', () => {
+    const originalResizeObserver = globalThis.ResizeObserver
+    let constructed = 0
+    let observeCalls = 0
+    let unobserveCalls = 0
+    let callback: ResizeObserverCallback | undefined
+
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        constructed += 1
+        callback = cb
+      }
+
+      observe(): void {
+        observeCalls += 1
+      }
+
+      unobserve(): void {
+        unobserveCalls += 1
+      }
+
+      disconnect(): void {}
+    }
+
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver
+    const panel = mountPanel('fullscreen')
+    const dispose = install()
+    try {
+      expect(constructed).toBe(1)
+      expect(observeCalls).toBe(1)
+      for (let i = 0; i < 3; i += 1) {
+        callback?.([], {} as ResizeObserver)
+      }
+      expect(constructed).toBe(1)
+      expect(observeCalls).toBe(1)
+      expect(unobserveCalls).toBe(0)
+    }
+    finally {
+      dispose()
+      panel.remove()
+      globalThis.ResizeObserver = originalResizeObserver
+    }
   })
 
   it('clears the flag when the host right-sidebar expand button is visible (collapsed state)', () => {
