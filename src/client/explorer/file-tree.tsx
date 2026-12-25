@@ -379,6 +379,8 @@ const SIZE_COLUMN_PX = 56
  * while staying within the host's {@link FS_SIZES_MAX_PATHS} cap.
  */
 const FS_SIZES_CHUNK = Math.min(8, FS_SIZES_MAX_PATHS)
+/** Maximum concurrent `fs.sizes` chunk requests in flight per tree instance. */
+const FS_SIZES_CONCURRENCY = 2
 
 const FileRow = memo((props: FileRowProps): ReactNode => {
   const { entry, depth, iconsVersion, service, selected, revealed, revealedNext, dropTarget, copied, gitTone, gitLetter, showSize, fileActions, root, sessionId, actions } = props
@@ -942,10 +944,20 @@ export function FileTree(props: {
   dirSizesRef.current = dirSizes
   /** Paths already requested in the current validity epoch (avoids re-requesting unreadable dirs). */
   const attemptedDirSizesRef = useRef(new Set<string>())
+  /** Monotonic counter bumped on every full or partial dir-size invalidation. */
+  const dirSizeInvalidationSeqRef = useRef(0)
+  /** Sequence number of the last full dir-size invalidation. */
+  const dirSizeFullInvalidationSeqRef = useRef(0)
+  /** Per-path invalidation sequence so in-flight responses started earlier are ignored. */
+  const dirSizeInvalidatedAtRef = useRef(new Map<string, number>())
   /** Bumps when cached directory sizes are invalidated (watch/mutation/refresh). */
   const [dirSizeRev, setDirSizeRev] = useState(0)
   const invalidateDirSizes = useCallback((paths?: readonly string[]) => {
+    const seq = dirSizeInvalidationSeqRef.current + 1
+    dirSizeInvalidationSeqRef.current = seq
     if (paths === undefined) {
+      dirSizeFullInvalidationSeqRef.current = seq
+      dirSizeInvalidatedAtRef.current.clear()
       attemptedDirSizesRef.current.clear()
       dirSizesRef.current = {}
       setDirSizes({})
@@ -953,25 +965,33 @@ export function FileTree(props: {
       return
     }
     if (paths.length === 0)
-return
+      return
     const affected = (key: string): boolean => paths.some(p =>
       key === p
       || key.startsWith(`${p}/`) || key.startsWith(`${p}\\`)
       || p.startsWith(`${key}/`) || p.startsWith(`${key}\\`))
     for (const key of [...attemptedDirSizesRef.current]) {
-      if (affected(key))
-attemptedDirSizesRef.current.delete(key)
+      if (affected(key)) {
+        attemptedDirSizesRef.current.delete(key)
+        dirSizeInvalidatedAtRef.current.set(key, seq)
+      }
     }
+    for (const key of Object.keys(dirSizesRef.current)) {
+      if (affected(key))
+        dirSizeInvalidatedAtRef.current.set(key, seq)
+    }
+    for (const path of paths)
+      dirSizeInvalidatedAtRef.current.set(path, seq)
     setDirSizes((current) => {
       let changed = false
       const next: Record<string, { size: number, approx?: boolean }> = {}
       for (const [key, value] of Object.entries(current)) {
         if (affected(key))
-changed = true
+          changed = true
         else next[key] = value
       }
       if (!changed)
-return current
+        return current
       dirSizesRef.current = next
       return next
     })
@@ -1468,7 +1488,74 @@ return current
 
   /** Epoch abort controller for in-flight `fs.sizes` walks (cancelled on scope/setting/unmount). */
   const dirSizeAbortRef = useRef<AbortController | null>(null)
+  /** Queued `fs.sizes` chunks waiting for an in-flight concurrency slot. */
+  const dirSizeQueueRef = useRef<Array<{
+    sessionId: string
+    cwd: string
+    batch: string[]
+    excludeList: string[] | undefined
+    signal: AbortSignal
+    generation: number
+    requestSeq: number
+  }>>([])
+  /** Number of `fs.sizes` HTTP requests currently in flight for this tree. */
+  const dirSizeInFlightRef = useRef(0)
+  const isDirSizeStale = useCallback((path: string, requestSeq: number): boolean => {
+    if (dirSizeFullInvalidationSeqRef.current > requestSeq)
+      return true
+    const invalidatedAt = dirSizeInvalidatedAtRef.current.get(path)
+    return invalidatedAt !== undefined && invalidatedAt > requestSeq
+  }, [])
+  const pumpDirSizeQueue = useCallback(() => {
+    while (dirSizeInFlightRef.current < FS_SIZES_CONCURRENCY && dirSizeQueueRef.current.length > 0) {
+      const job = dirSizeQueueRef.current.shift()!
+      if (job.signal.aborted || job.generation !== generationRef.current)
+        continue
+      const activeBatch = job.batch.filter(path => !isDirSizeStale(path, job.requestSeq))
+      if (activeBatch.length === 0)
+        continue
+      dirSizeInFlightRef.current += 1
+      let released = false
+      const release = (): void => {
+        if (released)
+          return
+        released = true
+        job.signal.removeEventListener('abort', release)
+        dirSizeInFlightRef.current = Math.max(0, dirSizeInFlightRef.current - 1)
+        pumpDirSizeQueue()
+      }
+      job.signal.addEventListener('abort', release, { once: true })
+      void api.fsSizes({ sessionId: job.sessionId, cwd: job.cwd }, activeBatch, job.excludeList, job.signal)
+        .then(({ sizes }) => {
+          if (job.signal.aborted || job.generation !== generationRef.current || sizes.length === 0)
+            return
+          const fresh = sizes.filter(entry => !isDirSizeStale(entry.path, job.requestSeq))
+          if (fresh.length === 0)
+            return
+          setDirSizes((current) => {
+            const next = { ...current }
+            for (const entry of fresh) {
+              next[entry.path] = entry.approx === true
+                ? { size: entry.size, approx: true }
+                : { size: entry.size }
+            }
+            dirSizesRef.current = next
+            return next
+          })
+        })
+        .catch(() => {
+          // Decorative column: never surface a size failure as a tree error.
+          // If aborted, allow re-requesting once the next epoch starts.
+          if (job.signal.aborted) {
+            for (const path of activeBatch)
+              attemptedDirSizesRef.current.delete(path)
+          }
+        })
+        .finally(release)
+    }
+  }, [isDirSizeStale])
   const abortDirSizeRequests = useCallback(() => {
+    dirSizeQueueRef.current = []
     dirSizeAbortRef.current?.abort()
     dirSizeAbortRef.current = null
   }, [])
@@ -1512,88 +1599,80 @@ return current
     invalidateDirSizes()
   }, [listingKey, abortDirSizeRequests, invalidateDirSizes])
 
-  // Fill directory cells progressively after rows render. Chunks settle
-  // independently so fast folders appear immediately without waiting on a slow
-  // sibling, compact chains request their rendered tail path, and the epoch
-  // AbortController cancels server-side walks on session/setting/unmount.
+  // Fill directory cells progressively after rows render. Chunks run with
+  // bounded client concurrency so large workspaces don't saturate disk I/O,
+  // compact chains request their rendered tail path, per-path invalidation
+  // epochs drop stale responses, and the epoch AbortController cancels
+  // server-side walks on session/setting/unmount.
   useEffect(() => {
     if (!showSize)
-return
+      return
     const root = cwd
     if (root === undefined || visibleRef.current === false)
-return
+      return
     const wanted: string[] = []
     const seen = new Set<string>()
     const consider = (path: string): void => {
       if (seen.has(path))
-return
+        return
       seen.add(path)
       if (dirSizesRef.current[path] !== undefined || attemptedDirSizesRef.current.has(path))
-return
+        return
       wanted.push(path)
     }
     consider(root)
     for (const path of [root, ...expanded]) {
       const entries = dataRef.current[path]?.entries
       if (entries === undefined)
-continue
+        continue
       for (const entry of entries) {
         if (!entry.isDir || entry.broken)
-continue
+          continue
         // A compact-folded row (`a/b/c`) renders the size of its chain tail,
         // so request that tail path directly.
         const chain = entry.compact === true
-? compactChain(entry, key => dataRef.current[key])
-: [entry]
+          ? compactChain(entry, key => dataRef.current[key])
+          : [entry]
         const tail = chain[chain.length - 1]!
         consider(tail.path)
       }
     }
     if (wanted.length === 0)
-return
-    for (const path of wanted) attemptedDirSizesRef.current.add(path)
+      return
+    for (const path of wanted)
+      attemptedDirSizesRef.current.add(path)
     if (dirSizeAbortRef.current === null || dirSizeAbortRef.current.signal.aborted) {
       dirSizeAbortRef.current = new AbortController()
     }
     const signal = dirSizeAbortRef.current.signal
     const generation = generationRef.current
+    const requestSeq = dirSizeInvalidationSeqRef.current
     const excludeList = excludeKey === ''
-? undefined
-: excludeKey.split('\0')
+      ? undefined
+      : excludeKey.split('\0')
     for (let index = 0; index < wanted.length; index += FS_SIZES_CHUNK) {
       const batch = wanted.slice(index, index + FS_SIZES_CHUNK)
-      void api.fsSizes({ sessionId, cwd: root }, batch, excludeList, signal)
-        .then(({ sizes }) => {
-          if (signal.aborted || generation !== generationRef.current || sizes.length === 0)
-return
-          setDirSizes((current) => {
-            const next = { ...current }
-            for (const entry of sizes) {
-              next[entry.path] = entry.approx === true
-? { size: entry.size, approx: true }
-: { size: entry.size }
-            }
-            dirSizesRef.current = next
-            return next
-          })
-        })
-        .catch(() => {
-          // Decorative column: never surface a size failure as a tree error.
-          // If aborted, allow re-requesting once the next epoch starts.
-          if (signal.aborted) {
-            for (const path of batch) attemptedDirSizesRef.current.delete(path)
-          }
-        })
+      dirSizeQueueRef.current.push({
+        sessionId,
+        cwd: root,
+        batch,
+        excludeList,
+        signal,
+        generation,
+        requestSeq,
+      })
     }
+    pumpDirSizeQueue()
   }, [
-showSize,
-cwd,
-expanded,
-excludeKey,
-data,
-sessionId,
-dirSizeRev,
-])
+    showSize,
+    cwd,
+    expanded,
+    excludeKey,
+    data,
+    sessionId,
+    dirSizeRev,
+    pumpDirSizeQueue,
+  ])
 
   useEffect(() => {
     // Load the visible set in ONE batch request; already-loaded levels (kept

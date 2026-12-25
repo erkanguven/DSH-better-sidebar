@@ -10,8 +10,12 @@ import { setupReactAct } from './test-utils.ts'
 
 setupReactAct()
 
-vi.mock('../src/client/use-dir-watch.ts', () => ({
-  useDirectoryWatch: vi.fn(),
+let latestWatchOnStale: ((dirs: readonly string[]) => void) | null = null
+
+vi.mock('../src/client/explorer/use-dir-watch.ts', () => ({
+  useDirectoryWatch: vi.fn((options: { onStale?: (dirs: readonly string[]) => void }) => {
+    latestWatchOnStale = options.onStale ?? null
+  }),
 }))
 
 const ROOT = '/repo'
@@ -268,5 +272,126 @@ size: callCount === 1
     await flush()
     expect(firstSignal.aborted).toBe(true)
     expect(host.textContent).toContain('4 KB')
+  })
+
+  it('caps concurrent fsSizes chunk requests to at most 2 in flight', async () => {
+    const dirs = Array.from({ length: 24 }, (_, idx) => ({
+      name: `dir-${idx}`,
+      path: `${ROOT}/dir-${idx}`,
+      isDir: true,
+      hidden: false,
+      isSymlink: false,
+      broken: false,
+    }))
+    vi.spyOn(api, 'fsTrees').mockResolvedValue({
+      levels: [
+        { path: ROOT, truncated: false, entries: dirs },
+      ],
+    })
+    let inFlight = 0
+    let maxInFlight = 0
+    const pending: Array<() => void> = []
+    const sizesSpy = vi.spyOn(api, 'fsSizes').mockImplementation((_scope, paths) => {
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      return new Promise((resolve) => {
+        pending.push(() => {
+          inFlight -= 1
+          resolve({
+            sizes: paths.map(path => ({ path, size: 1024 })),
+          })
+        })
+      })
+    })
+
+    act(() => { root.render(<FileTree {...baseProps({ showFileSize: true })} />) })
+    await flush()
+
+    // 25 total paths (root + 24 dirs) -> 4 chunks of <= 8, only 2 started at once.
+    expect(sizesSpy).toHaveBeenCalledTimes(2)
+    expect(maxInFlight).toBe(2)
+
+    while (pending.length > 0) {
+      const next = pending.shift()!
+      act(() => { next() })
+      await flush()
+    }
+
+    expect(sizesSpy).toHaveBeenCalledTimes(4)
+    expect(maxInFlight).toBe(2)
+  })
+
+  it('drops a late pre-invalidation fsSizes response after a partial directory invalidation', async () => {
+    latestWatchOnStale = null
+    vi.spyOn(api, 'fsTrees').mockResolvedValue({
+      levels: [
+        {
+          path: ROOT,
+          truncated: false,
+          entries: [
+            {
+              name: 'src',
+              path: `${ROOT}/src`,
+              isDir: true,
+              hidden: false,
+              isSymlink: false,
+              broken: false,
+            },
+          ],
+        },
+      ],
+    })
+    const calls: Array<{ paths: readonly string[], resolve: (sizes: { path: string, size: number }[]) => void }> = []
+    vi.spyOn(api, 'fsSizes').mockImplementation((_scope, paths) => new Promise((resolve) => {
+      calls.push({
+paths,
+resolve: sizes => resolve({ sizes }),
+})
+    }))
+
+    act(() => { root.render(<FileTree {...baseProps({ showFileSize: true })} />) })
+    await flush()
+    expect(latestWatchOnStale).not.toBeNull()
+
+    // Initial render requests root first, then `/repo/src` once `fsTrees` settles.
+    const initialRootCall = calls.find(call => call.paths.includes(ROOT) && !call.paths.includes(`${ROOT}/src`))
+    const initialSrcCall = calls.find(call => call.paths.includes(`${ROOT}/src`))
+    expect(initialSrcCall).toBeTruthy()
+    if (initialRootCall !== undefined) {
+      act(() => {
+ initialRootCall.resolve([
+{ path: ROOT, size: 4096 },
+])
+})
+      await flush()
+    }
+
+    // Directory changes while the first `/repo/src` measurement is still in flight.
+    act(() => { latestWatchOnStale?.([`${ROOT}/src`]) })
+    await flush()
+
+    const refreshedCall = [...calls].reverse().find(call => call !== initialSrcCall && call.paths.includes(`${ROOT}/src`))
+    expect(refreshedCall).toBeTruthy()
+
+    // Newer measurement resolves first with 200 KB.
+    act(() => {
+      refreshedCall!.resolve([
+        { path: ROOT, size: 204800 },
+        { path: `${ROOT}/src`, size: 204800 },
+      ])
+    })
+    await flush()
+    expect(host.textContent).toContain('200 KB')
+
+    // Older slow measurement arrives late with 100 KB — must NOT overwrite 200 KB.
+    act(() => {
+      initialSrcCall!.resolve([
+        { path: ROOT, size: 102400 },
+        { path: `${ROOT}/src`, size: 102400 },
+      ])
+    })
+    await flush()
+    expect(host.textContent).toContain('200 KB')
+    expect(host.textContent).not.toContain('100 KB')
   })
 })
