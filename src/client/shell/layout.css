@@ -47,6 +47,12 @@
   }
 }
 
+/* While the mobile on-screen keyboard is open, the Home Indicator sits beneath
+   the keyboard; drop the extra bottom clearance so no dead gap sits above it. */
+body[data-dsh-keyboard-open] #root [data-dsh-center-col] {
+  margin-bottom: var(--dsh-sidebar-height, 0px);
+}
+
 /* When the sidebar is collapsed, the toggle cluster reclaims the top-right
    corner. Push the DSH session header's right padding out so its right-aligned
    utilities (the "Session log" download capsule) yield the corner instead of

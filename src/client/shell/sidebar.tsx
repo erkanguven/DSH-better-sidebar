@@ -514,6 +514,13 @@ export function Sidebar(props: { ctx: Context, store: SidebarStore }) {
       document.body.setAttribute('data-dsh-sidebar-dragging', '')
     else document.body.removeAttribute('data-dsh-sidebar-dragging')
   }, [draggingBottom])
+  const keyboardOpen = keyboardInset > 80
+  useEffect(() => {
+    if (keyboardOpen)
+      document.body.setAttribute('data-dsh-keyboard-open', '')
+    else document.body.removeAttribute('data-dsh-keyboard-open')
+    return () => { document.body.removeAttribute('data-dsh-keyboard-open') }
+  }, [keyboardOpen])
   // 宿主右侧栏全屏时收起工作台：全屏态由宿主写在 panel 的
   // data-sidebar-right-panel 上，这里把它镜像成 body 上的布尔标签，CSS 只读标签
   // （见 sidebar/right-panel-fullscreen.ts）。卸载即摘掉标签，工作台连同原展开

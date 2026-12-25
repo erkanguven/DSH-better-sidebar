@@ -38,8 +38,11 @@ describe('layout.css conversation column', () => {
     expect(conversationRule).not.toMatch(/(?:^|[;\s])overflow\s*:/)
   })
 
-  it('keeps the bottom status strip clear of mobile home indicators', () => {
+  it('keeps the bottom status strip clear of mobile home indicators and resets while keyboard is open', () => {
     expect(css).toContain('env(safe-area-inset-bottom')
     expect(css).toContain('@media (pointer: coarse)')
+    expect(css).toContain('body[data-dsh-keyboard-open] #root [data-dsh-center-col]')
+    const shellCss = readFileSync('src/client/shell/shell.module.css', 'utf8')
+    expect(shellCss).toContain('.toggleButton[data-dsh-bottom-toggle]')
   })
 })

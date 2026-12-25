@@ -269,6 +269,13 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   outline-offset: -1px;
 }
 
+@media (pointer: coarse) {
+  .dockFallback,
+  .toggleButton[data-dsh-bottom-toggle] {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bottomPanel,
   .bottomPanelHidden,
