@@ -37,7 +37,3 @@
 .clues {
   color: var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary));
 }
-
-.daily {
-  color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary));
-}
