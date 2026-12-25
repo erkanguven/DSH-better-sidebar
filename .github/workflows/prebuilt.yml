@@ -34,7 +34,15 @@ jobs:
         run: pnpm typecheck
 
       - name: Run tests
-        run: pnpm vitest run tests/file-size.spec.ts tests/file-tree-size-column.spec.tsx tests/core/prefs.spec.ts tests/core/builtins.spec.ts tests/contracts/locales.spec.ts
+        run: |
+          pnpm vitest run \
+            tests/file-size.spec.ts \
+            tests/file-tree-size-column.spec.tsx \
+            tests/core/prefs.spec.ts \
+            tests/core/builtins.spec.ts \
+            tests/contracts/locales.spec.ts \
+            tests/core/terminal-clipboard.spec.ts \
+            tests/files/file-actions.spec.tsx
 
       - name: Build plugin artifacts
         run: pnpm build
