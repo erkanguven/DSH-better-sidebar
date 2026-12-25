@@ -126,4 +126,46 @@ describe('right-panel fullscreen mirror', () => {
     await flush()
     expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
   })
+
+  it('clears the flag when a mobile fullscreen panel hides or unmounts', async () => {
+    const panel = mountPanel('fullscreen')
+    install()
+    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(true)
+
+    panel.style.display = 'none'
+    await flush()
+    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
+
+    panel.style.display = ''
+    panel.setAttribute(PANEL_ATTR, 'fullscreen')
+    syncRightPanelFullscreen()
+    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(true)
+
+    // Re-install so the active-panel watcher binds to the visible panel, then unmount it.
+    const dispose = install()
+    panel.remove()
+    await flush()
+    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
+    dispose()
+  })
+
+  it('clears the flag when the host right-sidebar expand button is visible (collapsed state)', () => {
+    mountPanel('fullscreen')
+    const expand = document.createElement('button')
+    expand.setAttribute('data-sidebar-right-expand', 'true')
+    expand.getBoundingClientRect = () => ({
+      x: 350,
+      y: 10,
+      left: 350,
+      top: 10,
+      width: 28,
+      height: 28,
+      right: 378,
+      bottom: 38,
+      toJSON: () => ({}),
+    }) as DOMRect
+    document.body.append(expand)
+    expect(syncRightPanelFullscreen()).toBe(false)
+    expect(document.body.hasAttribute(FULLSCREEN_BODY_ATTR)).toBe(false)
+  })
 })

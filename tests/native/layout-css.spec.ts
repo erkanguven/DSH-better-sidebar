@@ -37,4 +37,9 @@ describe('layout.css conversation column', () => {
     expect(conversationRule).toBeDefined()
     expect(conversationRule).not.toMatch(/(?:^|[;\s])overflow\s*:/)
   })
+
+  it('keeps the bottom status strip clear of mobile home indicators', () => {
+    expect(css).toContain('env(safe-area-inset-bottom')
+    expect(css).toContain('@media (pointer: coarse)')
+  })
 })

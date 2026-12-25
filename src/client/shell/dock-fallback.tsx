@@ -232,6 +232,21 @@ function measure(expanded: boolean): { top: number, left: number } {
   }
 }
 
+/**
+ * 窄屏 / 移动端右侧栏全屏展开时，面板左缘贴着视口左边（`rect.left < GAP + size`），
+ * 左侧已没有空列可停靠，且此时底部工作台本身被全屏右侧栏收起；继续渲染会把备用按钮
+ * 压到面板左上角的 Start 图标上。
+ */
+function rightPanelCoversViewportLeft(): boolean {
+  const rect = firstVisibleRect('[data-sidebar-right-panel]')
+  if (rect === undefined)
+    return false
+  const size = window.matchMedia?.('(pointer: coarse)').matches
+    ? 44
+    : BUTTON_SIZE
+  return rect.left < GAP + size
+}
+
 export function DockFallback({ store }: { store: SidebarStore }): ReactNode {
   const snapshot = useSyncExternalStore(
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
@@ -241,6 +256,7 @@ export function DockFallback({ store }: { store: SidebarStore }): ReactNode {
   const rightOpen = useRightPanelOpen()
   const [pos, setPos] = useState(() => measure(rightOpen))
   const [headerEntry, setHeaderEntry] = useState(headerEntryPresent)
+  const [coveredByPanel, setCoveredByPanel] = useState(() => rightOpen && rightPanelCoversViewportLeft())
   // 渲染条件（顺序即下面早退的顺序）：相位已读到 blank、会话头那套入口不在场。
   // 右侧面板展开**不再**是渲染条件 —— 它只决定锚点（面板左缘，见 panelEdge）。
   const rendered = phase !== undefined && phase.blank && !headerEntry
@@ -257,6 +273,7 @@ export function DockFallback({ store }: { store: SidebarStore }): ReactNode {
       setHeaderEntry(headerEntryPresent())
       return
     }
+    setCoveredByPanel(rightOpen && rightPanelCoversViewportLeft())
     // 坐标没变就不换 state 对象：周期重测在版面静止时不该引起重渲染。
     const next = measure(rightOpen)
     setPos(prev => (prev.top === next.top && prev.left === next.left
@@ -296,6 +313,9 @@ export function DockFallback({ store }: { store: SidebarStore }): ReactNode {
     return null
   // 兜底：相位说 blank、但会话头的入口确实在 DOM 里 —— 让位，绝不叠出第二套。
   if (headerEntry)
+    return null
+  // 窄屏全屏右侧栏展开时左缘紧贴视口边界，没有停靠空位，隐去以免压住面板左上角图标。
+  if (rightOpen && coveredByPanel)
     return null
   // 宿主右侧面板展开时**照常渲染**（#989）：blank 会话不渲染会话头 utilities，本入口
   // 是唯一一个，藏掉等于「先开右栏就再也打不开底部工作台」。展开态改锚面板左缘

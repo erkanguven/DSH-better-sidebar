@@ -27,7 +27,7 @@
    A stretched grid item shrinks by its margins, so the conversation
    content (output + input bar) lifts without touching the sidebars. */
 #root [data-dsh-center-col] {
-  margin-bottom: var(--dsh-sidebar-height, 0px);
+  margin-bottom: max(var(--dsh-sidebar-height, 0px), env(safe-area-inset-bottom, 0px));
   /* Grid/flex items default to min-height:auto. A long unbreakable token
      (OAuth URL) then grows this column past the viewport and clips the
      composer + left-rail Settings row. min-height:0 lets the cell shrink;
@@ -36,6 +36,15 @@
   min-height: 0;
   overflow-wrap: anywhere;
   transition: margin-bottom var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+/* On touch / mobile PWA viewports, lift the host bottom status strip cleanly
+   above the iOS Home Indicator / gesture bar while the bottom workbench is
+   closed; when the workbench opens, --dsh-sidebar-height wins via max(). */
+@media (pointer: coarse) {
+  #root [data-dsh-center-col] {
+    margin-bottom: max(var(--dsh-sidebar-height, 0px), calc(env(safe-area-inset-bottom, 0px) + 12px));
+  }
 }
 
 /* When the sidebar is collapsed, the toggle cluster reclaims the top-right

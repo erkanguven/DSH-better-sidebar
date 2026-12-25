@@ -31,6 +31,59 @@ const FULLSCREEN_SELECTOR = `[${HOST_PANEL_ATTR}="fullscreen"]`
 export const FULLSCREEN_BODY_ATTR = 'data-dsh-sidebar-fullscreen'
 
 /**
+ * 判断某个带 `data-sidebar-right-panel="fullscreen"` 的元素当前是否**真的在屏幕上展开**。
+ *
+ * 窄屏 / 移动端收起右侧面板时，宿主可能把面板元素隐藏（`display: none`、`visibility: hidden`、
+ * `hidden` / `aria-hidden`、宽度归零、移出视口）或直接卸载，而 `data-sidebar-right-panel`
+ * 属性本身并未翻回 `"push"`。只查属性存在会把 `<body data-dsh-sidebar-fullscreen>` 锁死，
+ * 导致底部工作台永远被 CSS 藏在屏幕外。
+ *
+ * 兼容无布局引擎的测试环境（jsdom）：只有当文档根元素确实有布局宽度时，才用 `getBoundingClientRect`
+ * 的非零尺寸与视口相交判定隐藏。
+ */
+function isElementVisible(element: Element): boolean {
+  if (element.hasAttribute('hidden') || element.getAttribute('aria-hidden') === 'true')
+    return false
+  if (element.closest('[hidden], [aria-hidden="true"]') !== null)
+    return false
+  const view = element.ownerDocument.defaultView
+  if (view !== null) {
+    const style = view.getComputedStyle(element)
+    if (style.display === 'none' || style.visibility === 'hidden')
+      return false
+  }
+  const rect = element.getBoundingClientRect()
+  if (rect.width > 0 && rect.height > 0) {
+    const vw = view?.innerWidth ?? 0
+    const vh = view?.innerHeight ?? 0
+    if (vw > 0 && vh > 0 && (rect.right <= 0 || rect.left >= vw || rect.bottom <= 0 || rect.top >= vh))
+      return false
+    return true
+  }
+  const rootRect = element.ownerDocument.documentElement?.getBoundingClientRect()
+  // Real browsers always give <html> a non-zero width; a 0x0 panel there is collapsed/hidden.
+  if (rootRect !== undefined && rootRect.width > 0)
+    return false
+  return true
+}
+
+/**
+ * 宿主「展开右侧栏」按钮当前是否可见——若可见，说明右侧栏处于收起态，
+ * 即使 DOM 里还残留着 `data-sidebar-right-panel="fullscreen"` 的隐藏副本也不是全屏。
+ */
+function isRightPanelCollapsedInDom(doc: Document): boolean {
+  for (const button of doc.querySelectorAll('[data-sidebar-right-expand]')) {
+    const rect = button.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0)
+      continue
+    const style = doc.defaultView?.getComputedStyle(button)
+    if (style === undefined || (style.display !== 'none' && style.visibility !== 'hidden'))
+      return true
+  }
+  return false
+}
+
+/**
  * 读一次宿主面板的全屏态并同步到 `<body>`。`<body>` 缺席（SSR、极端环境）
  * 时什么都不做。
  * @returns 当前是否全屏。
@@ -41,10 +94,13 @@ export function syncRightPanelFullscreen(ownerSessionId?: string): boolean {
     : document.body
   if (body === null)
     return false
-  const fullscreen = Array.from(document.querySelectorAll(FULLSCREEN_SELECTOR)).some((panel) => {
-    const sessionId = panel.getAttribute(HOST_SESSION_ATTR)
-    return ownerSessionId === undefined || !sessionId || sessionId === ownerSessionId
-  })
+  const fullscreen = !isRightPanelCollapsedInDom(document)
+    && Array.from(document.querySelectorAll(FULLSCREEN_SELECTOR)).some((panel) => {
+      const sessionId = panel.getAttribute(HOST_SESSION_ATTR)
+      if (ownerSessionId !== undefined && sessionId && sessionId !== ownerSessionId)
+        return false
+      return isElementVisible(panel)
+    })
   // 只有答案**变了**才动 DOM：这个标签每写一次都是一次 body 属性变更，而 body
   // 的属性变更会让 `.bottomPanel` 那一族后代失效 —— 正是本模块要省掉的开销。
   if (fullscreen === body.hasAttribute(FULLSCREEN_BODY_ATTR))
@@ -56,7 +112,8 @@ export function syncRightPanelFullscreen(ownerSessionId?: string): boolean {
 }
 
 /**
- * 开始把宿主的全屏态镜像到 `<body>`：立刻读一次，此后只在该属性变化时重读。
+ * 开始把宿主的全屏态镜像到 `<body>`：立刻读一次，此后只在该属性变化、
+ * 宿主右侧栏开合或活跃全屏面板自身显隐/卸载时重读（稳态零流式监听开销）。
  * @returns 拆掉观察者并抹掉自己写的标签（侧栏卸载 / 插件停用时调用）。
  */
 export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string | undefined): () => void {
@@ -65,8 +122,62 @@ export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string
     : document
   if (doc === undefined)
     return () => {}
-  const clear = (): void => { doc.body?.removeAttribute(FULLSCREEN_BODY_ATTR) }
-  const sync = (): void => { syncRightPanelFullscreen(getOwnerSessionId?.()) }
+  let panelWatcher: MutationObserver | undefined
+  let panelResize: ResizeObserver | undefined
+  let clickFrame: number | undefined
+  const clearPanelWatchers = (): void => {
+    panelWatcher?.disconnect()
+    panelWatcher = undefined
+    panelResize?.disconnect()
+    panelResize = undefined
+  }
+  const clear = (): void => {
+    clearPanelWatchers()
+    if (clickFrame !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(clickFrame)
+      clickFrame = undefined
+    }
+    doc.body?.removeAttribute(FULLSCREEN_BODY_ATTR)
+  }
+  const watchActivePanels = (ownerSessionId?: string): void => {
+    clearPanelWatchers()
+    if (typeof MutationObserver === 'undefined')
+      return
+    const activePanels = Array.from(doc.querySelectorAll(FULLSCREEN_SELECTOR)).filter((panel) => {
+      const sessionId = panel.getAttribute(HOST_SESSION_ATTR)
+      if (ownerSessionId !== undefined && sessionId && sessionId !== ownerSessionId)
+        return false
+      return isElementVisible(panel)
+    })
+    if (activePanels.length === 0)
+      return
+    panelWatcher = new MutationObserver(sync)
+    if (typeof ResizeObserver !== 'undefined')
+      panelResize = new ResizeObserver(sync)
+    for (const panel of activePanels) {
+      panelWatcher.observe(panel, {
+        attributes: true,
+        attributeFilter: [
+'style',
+'class',
+'hidden',
+'aria-hidden',
+],
+      })
+      if (panel.parentElement !== null) {
+        panelWatcher.observe(panel.parentElement, { childList: true })
+      }
+      panelResize?.observe(panel)
+    }
+  }
+  function sync(): void {
+    const ownerSessionId = getOwnerSessionId?.()
+    const fullscreen = syncRightPanelFullscreen(ownerSessionId)
+    if (fullscreen)
+      watchActivePanels(ownerSessionId)
+    else
+      clearPanelWatchers()
+  }
   sync()
   // 没有 MutationObserver 的环境（老引擎、部分测试运行时）退化成「装一次」：
   // 标签仍是权威值，只是不会跟着宿主翻。
@@ -78,8 +189,31 @@ export function installRightPanelFullscreenFlag(getOwnerSessionId?: () => string
     subtree: true,
     attributeFilter: [HOST_PANEL_ATTR, HOST_SESSION_ATTR],
   })
+  const onDocumentClick = (event: MouseEvent): void => {
+    const target = event.target instanceof Element
+      ? event.target
+      : null
+    if (target?.closest('[data-sidebar-right-expand], [data-sidebar-right-toggle]') === null)
+      return
+    if (typeof requestAnimationFrame === 'function') {
+      if (clickFrame !== undefined)
+        cancelAnimationFrame(clickFrame)
+      clickFrame = requestAnimationFrame(() => {
+        clickFrame = undefined
+        sync()
+      })
+    }
+    else {
+      sync()
+    }
+  }
+  const view = doc.defaultView
+  doc.addEventListener('click', onDocumentClick, true)
+  view?.addEventListener('resize', sync)
   return () => {
     watcher.disconnect()
+    doc.removeEventListener('click', onDocumentClick, true)
+    view?.removeEventListener('resize', sync)
     clear()
   }
 }

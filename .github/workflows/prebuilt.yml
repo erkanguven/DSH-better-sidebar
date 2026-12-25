@@ -42,7 +42,10 @@ jobs:
             tests/core/builtins.spec.ts \
             tests/contracts/locales.spec.ts \
             tests/core/terminal-clipboard.spec.ts \
-            tests/files/file-actions.spec.tsx
+            tests/files/file-actions.spec.tsx \
+            tests/native/right-panel-fullscreen.spec.ts \
+            tests/native/dock-fallback.spec.tsx \
+            tests/native/layout-css.spec.ts
 
       - name: Build plugin artifacts
         run: pnpm build
