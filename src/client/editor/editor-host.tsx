@@ -937,16 +937,22 @@ export function EditorHost(props: {
 
   const [copiedContent, setCopiedContent] = useState(false)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedSinceLoadRef = useRef(false)
   useEffect(() => {
+    savedSinceLoadRef.current = false
     setCopiedContent(false)
     if (copiedTimerRef.current !== null) {
       clearTimeout(copiedTimerRef.current)
       copiedTimerRef.current = null
     }
-  }, [path])
+  }, [path, reloadSeq])
+  useEffect(() => {
+    if (toolbar?.saveState === 'saved')
+      savedSinceLoadRef.current = true
+  }, [toolbar?.saveState])
   useEffect(() => () => {
     if (copiedTimerRef.current !== null)
-clearTimeout(copiedTimerRef.current)
+      clearTimeout(copiedTimerRef.current)
   }, [])
 
   const treeOpen = treeOpenOf(tab)
@@ -1066,22 +1072,31 @@ clearTimeout(copiedTimerRef.current)
     }
   }
 
+  const hasUnsavedChanges = toolbar?.dirty === true
   const copyCurrentFileContent = (): void => {
-    if (load.status !== 'ready' || typeof load.content !== 'string')
-return
-    void writeClipboard(load.content).then(() => {
+    if (hasUnsavedChanges || load.status !== 'ready' || typeof load.content !== 'string')
+      return
+    const fallbackContent = load.content
+    const markCopied = (): void => {
       setCopiedContent(true)
       if (copiedTimerRef.current !== null)
-clearTimeout(copiedTimerRef.current)
+        clearTimeout(copiedTimerRef.current)
       copiedTimerRef.current = setTimeout(() => {
         copiedTimerRef.current = null
         setCopiedContent(false)
       }, 1500)
-    }).catch(() => {})
+    }
+    const write = savedSinceLoadRef.current
+      ? api.fsRead(scope, path)
+          .then(result => writeClipboard(result.kind === 'text'
+            ? result.content
+            : fallbackContent))
+      : writeClipboard(fallbackContent)
+    void write.then(markCopied).catch(() => {})
   }
   const downloadCurrentFile = (): void => {
-    if (showEmpty || isDir)
-return
+    if (showEmpty || isDir || hasUnsavedChanges)
+      return
     const anchor = document.createElement('a')
     anchor.href = downloadUrl(scope, path)
     anchor.style.display = 'none'
@@ -1160,23 +1175,29 @@ return
         {!showEmpty && !isDir && load.status === 'ready' && typeof load.content === 'string' && (
           <IconButton
             size="sm"
+            disabled={hasUnsavedChanges}
             label={copiedContent
-? t('copied')
-: t('copy')}
-            title={copiedContent
-? t('copied')
-: t('copy')}
+              ? t('copied')
+              : t('copy')}
+            title={hasUnsavedChanges
+              ? `${t('copy')} (${t('unsaved')})`
+              : copiedContent
+                ? t('copied')
+                : t('copy')}
             icon={copiedContent
-? <IconCheckOutlineRegular size={14} />
-: <IconCopyOutlineRegular size={14} />}
+              ? <IconCheckOutlineRegular size={14} />
+              : <IconCopyOutlineRegular size={14} />}
             onClick={copyCurrentFileContent}
           />
         )}
         {!showEmpty && !isDir && (
           <IconButton
             size="sm"
+            disabled={hasUnsavedChanges}
             label={t('download')}
-            title={t('download')}
+            title={hasUnsavedChanges
+              ? `${t('download')} (${t('unsaved')})`
+              : t('download')}
             icon={<IconDownloadOutlineRegular size={14} />}
             onClick={downloadCurrentFile}
           />
