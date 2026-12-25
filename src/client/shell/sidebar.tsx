@@ -527,10 +527,6 @@ export function Sidebar(props: { ctx: Context, store: SidebarStore }) {
   // 状态一起恢复。
   useEffect(() => installRightPanelFullscreenFlag(() => store.getSnapshot().sessionId), [store])
   useEffect(() => { syncRightPanelFullscreen(sessionId) }, [sessionId])
-  useEffect(() => {
-    if (snapshot.state?.bottomOpen === true)
-      syncRightPanelFullscreen(sessionId)
-  }, [sessionId, snapshot.state?.bottomOpen])
 
   const actions: WorkbenchActions = useMemo(() => ({
     closeTab: (paneId, tabId) => {
