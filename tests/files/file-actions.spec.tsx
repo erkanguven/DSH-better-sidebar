@@ -329,7 +329,7 @@ describe('fileActions in the tree', () => {
     })
     await flush()
 
-    expect(rowByLabel(harness.container, 'notes.md').querySelector(`.${css.explorerAction}`)).toBeNull()
+    expect(rowByLabel(harness.container, 'notes.md').querySelector(`.${css.explorerAction}[aria-label="Textual"]`)).toBeNull()
     rightClick(rowByLabel(harness.container, 'notes.md'))
     expect(menuLabels()).toContain('Textual')
   })

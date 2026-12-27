@@ -105,6 +105,9 @@ export function parsePrefs(value: unknown): SidebarPrefs {
       ? record.imageMeasureTools
       : SIDEBAR_PREFS_DEFAULTS.imageMeasureTools,
     explorerExclude: stringArrayOf(record.explorerExclude),
+    explorerFileSize: typeof record.explorerFileSize === 'boolean'
+      ? record.explorerFileSize
+      : SIDEBAR_PREFS_DEFAULTS.explorerFileSize,
     customCss: typeof record.customCss === 'string'
       ? record.customCss
       : SIDEBAR_PREFS_DEFAULTS.customCss,

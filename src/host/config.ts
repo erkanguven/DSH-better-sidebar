@@ -119,6 +119,7 @@ export const PrefsSchema: z<SidebarPrefs> = z.object({
   editorGitGutter: z.boolean().default(true),
   imageMeasureTools: z.boolean().default(false),
   explorerExclude: z.array(z.string()).default([...EXPLORER_EXCLUDE_DEFAULTS]),
+  explorerFileSize: z.boolean().default(false),
   customCss: z.string(),
   htmlViewerNoSandbox: z.boolean().default(false),
   htmlViewerDefaultUnsafe: z.boolean().default(false),

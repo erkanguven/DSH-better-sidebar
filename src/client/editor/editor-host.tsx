@@ -5,7 +5,7 @@ import type { EditorToolbarControls, EditorToolbarState, FileViewerDescriptor, T
 import type { SessionScope } from '../shell/api.ts'
 import type { SidebarStore, SidebarTab } from '../shell/state.ts'
 import type { EditorLoadAction } from './editor-load.ts'
-import { Button, IconCheckOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCheckOutlineRegular, IconCopyOutlineRegular, IconDownloadOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import clsx from 'clsx'
 /**
  * The editor tab host: the single FILES WINDOW. It resolves a file's
@@ -43,12 +43,12 @@ import { openClaimedNativeFile, openSidebarFile } from '../explorer/sidebar-file
 import { clearRetargetedPath, closePathTabs, consumeRetargetedPath, pathTabKey, retargetPathTabs } from '../explorer/tree-mutations.ts'
 import { TreePanel } from '../explorer/tree-panel.tsx'
 import { t } from '../locales/index.ts'
-import { api, mediaUrl, SidebarApiError } from '../shell/api.ts'
+import { api, downloadUrl, mediaUrl, SidebarApiError } from '../shell/api.ts'
 import { createFrameBatcher } from '../shell/frame-batcher.ts'
 import { fileOpKey, useFileOpStream } from '../shell/ops-stream.ts'
 import { updatePluginSettings } from '../shell/plugin-settings.ts'
 import { firstLeaf, insertLeafAt, leafWithTab, mintTabId } from '../shell/state.ts'
-import { ActionButton, IconButton, LoadingIndicator, Tabs, TextInput } from '../ui/index.ts'
+import { ActionButton, downloadOrShareFile, IconButton, LoadingIndicator, Tabs, TextInput } from '../ui/index.ts'
 import { BinaryDownload } from './binary-download.tsx'
 import { clearEditorDirty, isEditorDirty, setEditorDirty } from './editor-dirty.ts'
 import { clearDraftBackup } from './editor-draft-backup.ts'
@@ -390,6 +390,10 @@ export function EditorHost(props: {
   const exclude = useSyncExternalStore(
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
     useCallback(() => store.getSnapshot().prefs.explorerExclude, [store]),
+  )
+  const showFileSize = useSyncExternalStore(
+    useCallback((callback: () => void) => store.subscribe(callback), [store]),
+    useCallback(() => store.getSnapshot().prefs.explorerFileSize === true, [store]),
   )
   // The DSH-native "open with" capability (host open-in-app): one adapter per
   // window, shared by every row menu below. The plugin no longer owns a
@@ -932,6 +936,26 @@ export function EditorHost(props: {
     toolbar?.mode,
   ])
 
+  const [copiedContent, setCopiedContent] = useState(false)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedSinceLoadRef = useRef(false)
+  useEffect(() => {
+    savedSinceLoadRef.current = false
+    setCopiedContent(false)
+    if (copiedTimerRef.current !== null) {
+      clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = null
+    }
+  }, [path, reloadSeq])
+  useEffect(() => {
+    if (toolbar?.saveState === 'saved')
+      savedSinceLoadRef.current = true
+  }, [toolbar?.saveState])
+  useEffect(() => () => {
+    if (copiedTimerRef.current !== null)
+      clearTimeout(copiedTimerRef.current)
+  }, [])
+
   const treeOpen = treeOpenOf(tab)
   /** Persist the panel flag on the tab (survives reloads with the layout). */
   const toggleTree = (): void => { patchMeta(ctx, tab, scope.sessionId, { treeOpen: !treeOpen }) }
@@ -979,6 +1003,7 @@ export function EditorHost(props: {
           onPathRenamed={onPathRenamed}
           onPathDeleted={onPathDeleted}
           exclude={exclude}
+          showFileSize={showFileSize}
           service={ctx.get('betterSidebar')}
         />
       </div>
@@ -1048,6 +1073,34 @@ export function EditorHost(props: {
     }
   }
 
+  const hasUnsavedChanges = toolbar?.dirty === true
+  const copyCurrentFileContent = (): void => {
+    if (hasUnsavedChanges || load.status !== 'ready' || typeof load.content !== 'string')
+      return
+    const fallbackContent = load.content
+    const markCopied = (): void => {
+      setCopiedContent(true)
+      if (copiedTimerRef.current !== null)
+        clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null
+        setCopiedContent(false)
+      }, 1500)
+    }
+    const write = savedSinceLoadRef.current
+      ? api.fsRead(scope, path)
+          .then(result => writeClipboard(result.kind === 'text'
+            ? result.content
+            : fallbackContent))
+      : writeClipboard(fallbackContent)
+    void write.then(markCopied).catch(() => {})
+  }
+  const downloadCurrentFile = (): void => {
+    if (showEmpty || isDir || hasUnsavedChanges)
+      return
+    downloadOrShareFile(downloadUrl(scope, path))
+  }
+
   return (
     <div className={css.editor} data-sidebar-surface="editor">
       <div className={css.editorHeader}>
@@ -1114,6 +1167,36 @@ export function EditorHost(props: {
         )}
         {saveLabel !== '' && (
           <span className={clsx(css.editorStatus, toolbar?.saveState === 'failed' && css.editorStatusError)}>{saveLabel}</span>
+        )}
+        {!showEmpty && !isDir && load.status === 'ready' && typeof load.content === 'string' && (
+          <IconButton
+            size="sm"
+            disabled={hasUnsavedChanges}
+            label={copiedContent
+              ? t('copied')
+              : t('copy')}
+            title={hasUnsavedChanges
+              ? `${t('copy')} (${t('unsaved')})`
+              : copiedContent
+                ? t('copied')
+                : t('copy')}
+            icon={copiedContent
+              ? <IconCheckOutlineRegular size={14} />
+              : <IconCopyOutlineRegular size={14} />}
+            onClick={copyCurrentFileContent}
+          />
+        )}
+        {!showEmpty && !isDir && (
+          <IconButton
+            size="sm"
+            disabled={hasUnsavedChanges}
+            label={t('download')}
+            title={hasUnsavedChanges
+              ? `${t('download')} (${t('unsaved')})`
+              : t('download')}
+            icon={<IconDownloadOutlineRegular size={14} />}
+            onClick={downloadCurrentFile}
+          />
         )}
         {/* Manual refresh is NOT toolbar-gated: viewers without a hoisted
           toolbar (pdf / image / binary-download) see it too, so an on-disk
@@ -1314,6 +1397,7 @@ export function EditorHost(props: {
               onPathRenamed={onPathRenamed}
               onPathDeleted={onPathDeleted}
               exclude={exclude}
+              showFileSize={showFileSize}
               service={ctx.get('betterSidebar')}
             />
           </div>

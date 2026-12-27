@@ -112,6 +112,11 @@ export function builtinTabs(ctx: Context, AgentCardBadges?: AgentCardBadgeCompon
             ],
           },
           {
+            key: 'explorerFileSize',
+            title: () => t('explorerFileSize'),
+            desc: () => t('explorerFileSizeDesc'),
+          },
+          {
             key: 'explorerExclude',
             type: 'patterns',
             title: () => t('explorerExclude'),

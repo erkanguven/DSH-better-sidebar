@@ -9,7 +9,7 @@ import type { FileTreeSort } from './file-tree-sort.ts'
 import type { OpenInApp } from './open-in-app.ts'
 import type { OpenWithTarget } from './open-with.ts'
 import type { UploadItem } from './upload.ts'
-import { IconChevronsUpDownOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconArchiveOutlineRegular, IconChevronsUpDownOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import clsx from 'clsx'
 /**
  * The files window's tree surface: a global file-name search box on top
@@ -109,6 +109,8 @@ export function TreePanel(props: {
    *  search request so both surfaces agree).
    */
   exclude?: readonly string[]
+  /** Show the byte-size column (the `explorerFileSize` pref; passed through to FileTree). */
+  showFileSize?: boolean
   /** A tree rename landed (passed through to FileTree for tab retargeting). */
   onPathRenamed?: (oldPath: string, newPath: string) => void
   /** A tree delete landed (passed through to FileTree for tab closing). */
@@ -143,6 +145,7 @@ export function TreePanel(props: {
     onToggleOpenWithPin,
     openWithShowPluginTargets,
     exclude,
+    showFileSize,
     onReferenceFile,
     onAddToConversation,
     onPathRenamed,
@@ -155,6 +158,7 @@ export function TreePanel(props: {
   const [results, setResults] = useState<{ matches: string[], dirs: string[], truncated: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [downloadRootTick, setDownloadRootTick] = useState(0)
   /**
    * The explorer's row order (the header's sort control). Starts at the
    * default — name order, folders first — which is the order the host already
@@ -522,6 +526,13 @@ export function TreePanel(props: {
             disabled={busy}
             onClick={() => { folderInputRef.current?.click() }}
           />
+          <IconButton
+            label={t('zipDownload')}
+            title={t('zipDownload')}
+            icon={<IconArchiveOutlineRegular size={14} />}
+            disabled={busy || cwd === undefined}
+            onClick={() => { setDownloadRootTick(tick => tick + 1) }}
+          />
           {/* External toolbar actions (feature `treeToolbarActions`): one cell
               per registration, right of the upload controls. A descriptor may
               flip its own cell between start and stop with `pressed`, so the
@@ -666,11 +677,13 @@ export function TreePanel(props: {
         onToggleOpenWithPin={onToggleOpenWithPin}
         openWithShowPluginTargets={openWithShowPluginTargets}
         exclude={exclude}
+        showFileSize={showFileSize}
         onReferenceFile={onReferenceFile}
         onAddToConversation={onAddToConversation}
         onPathRenamed={onPathRenamed}
         onPathDeleted={onPathDeleted}
         refreshTick={refreshTick}
+        downloadRootTick={downloadRootTick}
         onUploadRequest={startUpload}
         busy={busy}
         hidden={searching}

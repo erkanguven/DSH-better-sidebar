@@ -116,6 +116,13 @@ export interface SidebarPrefs {
    */
   explorerExclude: string[]
   /**
+   * Whether the explorer shows the byte-size column at the right edge of every
+   * file and directory row. Off by default: file sizes cost one `lstat` per
+   * row and folder sizes run a bounded recursive walk on the host, while the
+   * column reserves horizontal room on narrow side panels.
+   */
+  explorerFileSize: boolean
+  /**
    * Free-form CSS injected into the page (last in the cascade, so it can
    * override the plugin's styles; use `!important` to override JS-written
    * inline CSS variables). The escape hatch for anything the settings rows
@@ -289,6 +296,7 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   editorGitGutter: true,
   imageMeasureTools: false,
   explorerExclude: [...EXPLORER_EXCLUDE_DEFAULTS],
+  explorerFileSize: false,
   customCss: '',
   htmlViewerNoSandbox: false,
   htmlViewerDefaultUnsafe: false,
