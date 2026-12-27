@@ -47,7 +47,7 @@ import type { HostTerminalEnvironment, HostTerminalView, HostTerminalViewState }
  */
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { t } from '../locales/index.ts'
 import { isDarkScheme, subscribeColorScheme } from '../shell/theme.ts'
 import { ActionButton, ErrorBlock, FallbackPane, StatusLine } from '../ui/index.ts'
@@ -57,9 +57,8 @@ import {
   terminalInstanceOf,
   terminalRunOf,
   webTerminals,
-
 } from './terminal-client.ts'
-import { terminalClipboardKey } from './terminal-clipboard.ts'
+import { terminalClipboardKey, terminalClipboardPaste } from './terminal-clipboard.ts'
 import css from './terminal.module.css'
 import '@xterm/xterm/css/xterm.css'
 
@@ -340,12 +339,64 @@ function TerminalScreen({ model, state, visible, scheme, label }: TerminalScreen
     model,
   ])
 
+  const [pasted, setPasted] = useState(false)
+  const pasteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
   useEffect(() => {
     if (visible && writable)
       emulator.current?.focus()
   }, [visible, writable])
 
-  return <div className={css.screen} ref={element} />
+  useEffect(() => () => {
+    if (pasteTimer.current !== undefined)
+clearTimeout(pasteTimer.current)
+  }, [])
+
+  const handlePaste = async (): Promise<void> => {
+    const xterm = emulator.current
+    if (xterm === undefined)
+return
+    const ok = await terminalClipboardPaste(xterm, navigator.clipboard)
+    xterm.focus()
+    if (!ok)
+return
+    setPasted(true)
+    if (pasteTimer.current !== undefined)
+clearTimeout(pasteTimer.current)
+    pasteTimer.current = setTimeout(() => { setPasted(false) }, 1200)
+  }
+
+  return (
+    <div className={css.screenWrap}>
+      <div className={css.screen} ref={element} />
+      {writable && (
+        <button
+          type="button"
+          className={css.pasteButton}
+          data-terminal-paste=""
+          data-pasted={pasted ? 'true' : undefined}
+          aria-label={t('terminalPaste')}
+          title={t('terminalPaste')}
+          onMouseDown={(event) => { event.preventDefault() }}
+          onClick={() => { void handlePaste() }}
+        >
+          {pasted
+            ? (
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
+                </svg>
+              )
+            : (
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="4" y="3.5" width="8.5" height="10.5" rx="1.5" />
+                  <path d="M6 3.5V2.75C6 2.34 6.34 2 6.75 2h3c.41 0 .75.34.75.75v.75" />
+                  <path d="M6.25 7.5h4M6.25 10.25h3" />
+                </svg>
+              )}
+        </button>
+      )}
+    </div>
+  )
 }
 
 /**

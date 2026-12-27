@@ -19,6 +19,14 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.screenWrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .screen {
   flex: 1;
   min-width: 0;
@@ -31,6 +39,38 @@
      inside the panel. */
   background: transparent;
   font-family: var(--ds-font-family-code, monospace);
+}
+
+.pasteButton {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l3));
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-primary));
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.pasteButton:hover,
+.pasteButton:focus-visible {
+  opacity: 1;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2));
+}
+
+.pasteButton[data-pasted='true'] {
+  opacity: 1;
+  color: var(--dsw-alias-state-success-primary, var(--dsw-alias-label-primary));
 }
 
 .screen .xterm {

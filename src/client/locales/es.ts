@@ -1336,4 +1336,5 @@ export const es: Record<string, string> = {
   viewerRecommendUnavailable: 'La instalación integrada no está disponible en este host; copia el comando y ejecútalo en una terminal',
   explorerFileSize: 'Mostrar tamaños de archivos y carpetas',
   explorerFileSizeDesc: 'Muestra el tamaño de cada archivo y el tamaño recursivo de cada carpeta en el árbol de archivos',
+  terminalPaste: 'Pegar',
 }
