@@ -933,6 +933,66 @@ describe('editorHost (files window)', () => {
     }
   })
 
+  it('marks the header copy button as copied only when writeClipboard succeeds', async () => {
+    const { store, ctx } = setup()
+    const service = ctx.betterSidebar
+    service.registerFileViewer({
+      id: 'text',
+      exts: ['txt'],
+      fetchStrategy: 'fsRead',
+      component: TextEditor,
+    })
+    fsRead.mockResolvedValueOnce({ kind: 'text', content: 'hello clipboard', size: 15 })
+    service.openTab({
+      type: 'editor',
+      title: 'note.txt',
+      path: '/tmp/note.txt',
+      id: 'editor:/tmp/note.txt',
+    })
+    const fileTab = (): SidebarTab =>
+      allLeaves(store.getSnapshot().state!.bottomSplits).flatMap(leaf => leaf.tabs).find(tab => tab.path === '/tmp/note.txt')!
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const writeText = vi.fn<(_text: string) => Promise<void>>()
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const { container, unmount } = mountHost(ctx, store, fileTab)
+    try {
+      await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 0) }) })
+      const header = container.querySelector('input')!.parentElement!
+      const copyBtn = header.querySelector<HTMLButtonElement>('button[aria-label="Copy"]')
+      expect(copyBtn).not.toBeNull()
+
+      // Refused clipboard write must NOT switch the button to "Copied".
+      writeText.mockRejectedValueOnce(new Error('NotAllowedError'))
+      await act(async () => {
+        copyBtn!.click()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(header.querySelector('button[aria-label="Copied"]')).toBeNull()
+      expect(header.querySelector('button[aria-label="Copy"]')).not.toBeNull()
+
+      // Successful clipboard write flips the button to "Copied".
+      writeText.mockResolvedValueOnce(undefined)
+      await act(async () => {
+        copyBtn!.click()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(writeText).toHaveBeenLastCalledWith('hello clipboard')
+      expect(header.querySelector('button[aria-label="Copied"]')).not.toBeNull()
+    }
+    finally {
+      unmount()
+      if (origClipboard !== undefined)
+        Object.defineProperty(navigator, 'clipboard', origClipboard)
+      else
+        delete (navigator as unknown as { clipboard?: unknown }).clipboard
+    }
+  })
+
   it('hosts the markdown Live tab and the font stepper between the path input and the mode strip', async () => {
     const { store, ctx } = setup()
     const service = ctx.betterSidebar

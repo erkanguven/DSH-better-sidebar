@@ -73,6 +73,13 @@
   color: var(--dsw-alias-state-success-primary, var(--dsw-alias-label-primary));
 }
 
+@media (pointer: coarse) {
+  .pasteButton {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 .screen .xterm {
   height: 100%;
 }
@@ -100,8 +107,3 @@
   color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-primary));
   background: var(--dsw-alias-bg-layer-2);
 }
-
-
-
-
-

@@ -453,20 +453,35 @@ dirSizeCache.delete(oldest)
   dirSizeCache.set(key, entry)
 }
 
+/** Whether two normalized paths refer to the same directory or an ancestor/descendant pair. */
+function pathsOverlap(a: string, b: string): boolean {
+  return a === b || a.startsWith(`${b}${sep}`) || b.startsWith(`${a}${sep}`)
+}
+
 /**
- * Drop cached folder sizes affected by a change at `path` (the path itself,
- * all descendants, and all ancestors), or clear the entire cache when omitted.
+ * Drop cached folder sizes and detach in-flight walks affected by a change at
+ * `path` (the path itself, all descendants, and all ancestors), or clear
+ * everything when omitted.
  */
 function invalidateDirectorySizeCache(path?: string): void {
   if (path === undefined) {
     dirSizeCache.clear()
+    for (const entry of dirSizeInFlight.values())
+      entry.invalidated = true
+    dirSizeInFlight.clear()
     return
   }
   const target = resolve(path)
   for (const key of dirSizeCache.keys()) {
     const cached = key.slice(0, key.indexOf('\0'))
-    if (cached === target || cached.startsWith(`${target}${sep}`) || target.startsWith(`${cached}${sep}`)) {
+    if (pathsOverlap(cached, target))
       dirSizeCache.delete(key)
+  }
+  for (const [key, entry] of dirSizeInFlight.entries()) {
+    const cached = key.slice(0, key.indexOf('\0'))
+    if (pathsOverlap(cached, target)) {
+      entry.invalidated = true
+      dirSizeInFlight.delete(key)
     }
   }
 }
@@ -476,6 +491,7 @@ interface InFlightDirSize {
   promise: Promise<DirectorySize | undefined>
   controller: AbortController
   waiters: number
+  invalidated: boolean
 }
 
 const dirSizeInFlight = new Map<string, InFlightDirSize>()
@@ -487,34 +503,34 @@ const dirSizeInFlight = new Map<string, InFlightDirSize>()
  */
 function awaitInFlight(entry: InFlightDirSize, signal?: AbortSignal): Promise<DirectorySize | undefined> {
   if (signal === undefined)
-return entry.promise
+    return entry.promise
   if (signal.aborted) {
     entry.waiters -= 1
     if (entry.waiters <= 0)
-entry.controller.abort()
+      entry.controller.abort()
     return Promise.resolve(undefined)
   }
   return new Promise<DirectorySize | undefined>((resolvePromise) => {
     let settled = false
     const onAbort = (): void => {
       if (settled)
-return
+        return
       settled = true
       entry.waiters -= 1
       if (entry.waiters <= 0)
-entry.controller.abort()
+        entry.controller.abort()
       resolvePromise(undefined)
     }
     signal.addEventListener('abort', onAbort, { once: true })
     void entry.promise.then((result) => {
       if (settled)
-return
+        return
       settled = true
       signal.removeEventListener('abort', onAbort)
       resolvePromise(result)
     }, () => {
       if (settled)
-return
+        return
       settled = true
       signal.removeEventListener('abort', onAbort)
       resolvePromise(undefined)
@@ -549,7 +565,7 @@ export async function measureDirectory(
   signal?: AbortSignal,
 ): Promise<DirectorySize | undefined> {
   if (signal?.aborted === true)
-return undefined
+    return undefined
   const key = dirSizeCacheKey(root, exclude)
   const cacheable = budgetMs === DIR_SIZE_BUDGET_MS
   if (cacheable) {
@@ -566,16 +582,18 @@ return undefined
     const entry: InFlightDirSize = {
       controller,
       waiters: 1,
-      promise: walkDirectoryRoot(root, exclude, gate, budgetMs, true, controller.signal)
-        .finally(() => {
-          if (dirSizeInFlight.get(key) === entry)
-dirSizeInFlight.delete(key)
-        }),
+      invalidated: false,
+      promise: Promise.resolve(undefined),
     }
+    entry.promise = walkDirectoryRoot(root, exclude, gate, budgetMs, () => !entry.invalidated, controller.signal)
+      .finally(() => {
+        if (dirSizeInFlight.get(key) === entry)
+          dirSizeInFlight.delete(key)
+      })
     dirSizeInFlight.set(key, entry)
     return awaitInFlight(entry, signal)
   }
-  return walkDirectoryRoot(root, exclude, gate, budgetMs, false, signal)
+  return walkDirectoryRoot(root, exclude, gate, budgetMs, () => false, signal)
 }
 
 async function walkDirectoryRoot(
@@ -583,7 +601,7 @@ async function walkDirectoryRoot(
   exclude: ExcludeMatcher | undefined,
   gate: ProbeGate | undefined,
   budgetMs: number,
-  cacheable: boolean,
+  canCache: () => boolean,
   signal: AbortSignal | undefined,
 ): Promise<DirectorySize | undefined> {
   const deadline = Date.now() + budgetMs
@@ -598,9 +616,9 @@ async function walkDirectoryRoot(
 
   const walk = async (dirPath: string, depth: number): Promise<WalkResult | undefined> => {
     if (isAborted())
-return { size: 0, approx: true, aborted: true }
+      return { size: 0, approx: true, aborted: true }
     const key = dirSizeCacheKey(dirPath, exclude)
-    if (cacheable && depth > 0) {
+    if (canCache() && depth > 0) {
       const cached = dirSizeCache.get(key)
       if (cached !== undefined && Date.now() - cached.at < DIR_SIZE_CACHE_TTL_MS) {
         return { size: cached.size, approx: cached.approx, aborted: false }
@@ -613,44 +631,44 @@ return { size: 0, approx: true, aborted: true }
     try {
       dirents = await runProbe(gate, () => readdir(dirPath, { withFileTypes: true }))
     }
- catch {
+    catch {
       if (depth === 0)
-return undefined
+        return undefined
       return { size: 0, approx: true, aborted: false }
     }
     if (isAborted())
-return { size: 0, approx: true, aborted: true }
+      return { size: 0, approx: true, aborted: true }
     const prefix = dirPath.endsWith(sep)
-? dirPath
-: `${dirPath}${sep}`
+      ? dirPath
+      : `${dirPath}${sep}`
     const files: string[] = []
     const subdirs: string[] = []
     let dirTotal = 0
     let dirApprox = false
     for (const dirent of dirents) {
       if (isAborted())
-return { size: 0, approx: true, aborted: true }
+        return { size: 0, approx: true, aborted: true }
       if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
         dirApprox = true
         break
       }
       visited += 1
       if (dirent.isSymbolicLink())
-continue
+        continue
       const childPath = `${prefix}${dirent.name}`
       if (exclude !== undefined && exclude(childPath, dirent.name))
-continue
+        continue
       if (dirent.isDirectory()) {
         subdirs.push(childPath)
       }
- else if (dirent.isFile()) {
+      else if (dirent.isFile()) {
         files.push(childPath)
       }
     }
     if (files.length > 0) {
       await forEachItem(files, DIR_SIZE_STAT_CONCURRENCY, async (filePath) => {
         if (isAborted())
-return
+          return
         if (Date.now() > deadline) {
           dirApprox = true
           return
@@ -663,16 +681,16 @@ return
         dirTotal += info.size
       })
       if (isAborted())
-return { size: 0, approx: true, aborted: true }
+        return { size: 0, approx: true, aborted: true }
     }
     if (subdirs.length > 0) {
       if (depth + 1 > DIR_SIZE_MAX_DEPTH) {
         dirApprox = true
       }
- else {
+      else {
         for (const subdir of subdirs) {
           if (isAborted())
-return { size: 0, approx: true, aborted: true }
+            return { size: 0, approx: true, aborted: true }
           if (visited >= DIR_SIZE_MAX_NODES || Date.now() > deadline) {
             dirApprox = true
             break
@@ -683,28 +701,28 @@ return { size: 0, approx: true, aborted: true }
             continue
           }
           if (sub.aborted)
-return { size: 0, approx: true, aborted: true }
+            return { size: 0, approx: true, aborted: true }
           dirTotal += sub.size
           if (sub.approx)
-dirApprox = true
+            dirApprox = true
         }
       }
     }
     if (isAborted())
-return { size: 0, approx: true, aborted: true }
-    if (cacheable && (depth === 0 || !dirApprox)) {
+      return { size: 0, approx: true, aborted: true }
+    if (canCache() && (depth === 0 || !dirApprox)) {
       setDirSizeCache(key, {
-at: Date.now(),
-size: dirTotal,
-approx: dirApprox,
-})
+        at: Date.now(),
+        size: dirTotal,
+        approx: dirApprox,
+      })
     }
     return { size: dirTotal, approx: dirApprox, aborted: false }
   }
 
   const outcome = await walk(root, 0)
   if (outcome === undefined || outcome.aborted)
-return undefined
+    return undefined
   return { size: outcome.size, approx: outcome.approx }
 }
 

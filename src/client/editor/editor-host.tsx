@@ -1093,7 +1093,10 @@ export function EditorHost(props: {
             ? result.content
             : fallbackContent))
       : writeClipboard(fallbackContent)
-    void write.then(markCopied).catch(() => {})
+    void write.then((copied) => {
+      if (copied)
+        markCopied()
+    }).catch(() => {})
   }
   const downloadCurrentFile = (): void => {
     if (showEmpty || isDir || hasUnsavedChanges)

@@ -156,4 +156,46 @@ describe('fs-tree file & directory size measurement', () => {
     const fresh = await measureDirectory(root, undefined, createProbeGate())
     expect(fresh).toEqual({ size: 42, approx: false })
   })
+
+  it('detaches in-flight measurements on invalidation and never caches stale results', async () => {
+    const sub = join(root, 'sub')
+    await mkdir(sub)
+    await writeFile(join(sub, 'a.bin'), Buffer.alloc(100))
+
+    // Pause the first walk mid-flight using a custom gate that blocks on its 2nd probe (lstat/readdir of sub).
+    let releaseFirst!: () => void
+    let pausedResolve!: () => void
+    const firstPaused = new Promise<void>((resolve) => { pausedResolve = resolve })
+    let probes = 0
+    const slowGate = {
+      async run<T>(fn: () => Promise<T>): Promise<T> {
+        probes += 1
+        if (probes === 2) {
+          pausedResolve()
+          await new Promise<void>((resolve) => { releaseFirst = resolve })
+        }
+        return fn()
+      },
+    }
+
+    const firstWalk = measureDirectory(root, undefined, slowGate)
+    await firstPaused
+
+    // Mutate the directory and invalidate while the first walk is still in flight.
+    await writeFile(join(sub, 'b.bin'), Buffer.alloc(250))
+    invalidateDirectoryCache(sub)
+
+    // A second measurement must NOT coalesce onto the stale in-flight walk.
+    const fresh = await measureDirectory(root, undefined, createProbeGate())
+    expect(fresh).toEqual({ size: 350, approx: false })
+
+    // Let the stale first walk finish and verify it does NOT overwrite the fresh cache entry.
+    releaseFirst()
+    await firstWalk
+
+    // Delete files on disk WITHOUT invalidating: a cache hit must still return the fresh 350, not the stale 100.
+    await unlink(join(sub, 'a.bin'))
+    await unlink(join(sub, 'b.bin'))
+    expect(await measureDirectory(root, undefined, createProbeGate())).toEqual({ size: 350, approx: false })
+  })
 })
