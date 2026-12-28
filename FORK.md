@@ -4,13 +4,12 @@ This repository is a minimal-patch fork of [`omdsh-dev/DSH-better-sidebar`](http
 
 > Upstream `README.md` / `README_ZH.md` are kept intact so future upstream rebases stay clean. This file summarizes our fork-specific additions and prebuilt distribution.
 
-## Branches & Tags
+## Branches
 
-| Ref / Tag | Purpose | DSH Version |
+| Branch | Purpose | DSH Version |
 | :--- | :--- | :--- |
 | `main` | Upstream `v0.37.0` + fork patches (source) | `0.4.0-rc.1+` (`Node ^24.22.3 \|\| >=26.13.1`) |
 | `prebuilt` | CI-built installable bundle (auto-published from `main`) | `0.4.0-rc.1+` |
-| `v0.36.0-prebuilt` | Archived prebuilt bundle for legacy DSH 0.3 | `0.3.x` |
 
 ## Install
 
@@ -20,12 +19,10 @@ Install the prebuilt bundle directly from GitHub:
 dsh plugin --profile web add github:erkanguven/DSH-better-sidebar#prebuilt
 ```
 
-To pin a specific commit or legacy DSH 0.3 release:
+To pin a specific commit:
 
 ```sh
 dsh plugin --profile web add github:erkanguven/DSH-better-sidebar#<prebuilt-sha>
-# DSH 0.3.x:
-dsh plugin --profile web add github:erkanguven/DSH-better-sidebar#v0.36.0-prebuilt
 ```
 
 ## Fork Additions on Top of Upstream `v0.37.0`
