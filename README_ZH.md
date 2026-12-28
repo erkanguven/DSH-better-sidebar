@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Patched Fork** of [`omdsh-dev/DSH-better-sidebar`](https://github.com/omdsh-dev/DSH-better-sidebar) (`v0.37.0`, DSH `0.4.0-rc.1+`) maintained for [`erkanguven/deepseek-harness-docker`](https://github.com/erkanguven/deepseek-harness-docker). Install from `github:erkanguven/DSH-better-sidebar#prebuilt` (DSH `0.3.x`: tag `v0.36.0-prebuilt`). See [`FORK.md`](FORK.md) for fork additions.
+
 <div align="center">
   <img src="./icon.svg" width="56" height="56" alt="dsh-better-sidebar 图标" />
   <h1>dsh-better-sidebar</h1>
